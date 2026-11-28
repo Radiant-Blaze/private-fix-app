@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.security.SecureRandom
+import kotlin.io.path.createTempDirectory
 
 class DatabaseEncryptionFilesTest {
 
@@ -53,7 +54,7 @@ class DatabaseEncryptionFilesTest {
 
     @Test
     fun sqliteHeaderDetectionSeparatesPlaintextFromEncrypted() {
-        val directory = createTempDir(prefix = "db-encryption")
+        val directory = createTempDirectory(prefix = "db-encryption").toFile()
         try {
             val plaintext = File(directory, "plain.db")
             plaintext.writeBytes(DatabaseEncryptionFiles.sqliteHeader + ByteArray(100))
