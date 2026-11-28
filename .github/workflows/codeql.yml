@@ -31,10 +31,31 @@ jobs:
           - language: actions
             build-mode: none
           - language: java-kotlin
-            build-mode: none
+            build-mode: manual
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        if: matrix.language == 'java-kotlin'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install SDK components
+        if: matrix.language == 'java-kotlin'
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+        run: |
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager not found under $ANDROID_HOME"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install "platforms;android-37.0" "build-tools;36.0.0"
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
@@ -42,8 +63,12 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
 
-      # Buildless extraction avoids requiring the Android SDK and avoids missing
-      # Kotlin compiler output from Gradle build-cache hits on CI runners.
+      # Build cache hits skip the Kotlin compiler, leaving CodeQL with an empty
+      # database. Force a real compile with caching disabled.
+      - name: Build for CodeQL
+        if: matrix.language == 'java-kotlin'
+        run: ./gradlew clean :app:assembleDebug --no-daemon --no-build-cache --rerun-tasks --stacktrace
+
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
         with:
