@@ -7,6 +7,9 @@ Private Fix App is a local-first Android diagnostics and maintenance app.
 - `PROJECT.md` — purpose, stack, constraints.
 - `ARCHITECTURE.md` — modules, state, data flow.
 - `FILES.md` — where things live.
+- `CONTENT.md` — copy/design rules.
+- `COMPATIBILITY.md` — SDK/API/OEM behavior.
+- `ROUTES.md` — navigation destinations.
 - `TESTING.md` — JVM/device/golden/benchmark commands.
 - `WORKFLOWS.md` — CI, release, repo conventions.
 - `DECISIONS.md` — durable architectural decisions.
