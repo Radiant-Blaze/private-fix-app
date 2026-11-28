@@ -55,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
@@ -2020,7 +2021,7 @@ private fun ComparisonPeriodChart(
         )
         DetailedLineChart(
             points = points,
-            title = "$metricLabel · ${periodLabel.lowercase(Locale.getDefault())}",
+            title = "$metricLabel · ${periodLabel.lowercase()}",
             valueFormatter = valueFormatter,
             lineColor = lineColor,
             minValue = minValue,
@@ -2110,7 +2111,7 @@ private fun BatteryHealthTrendCard(
             label = "Latest daily median",
             value = formatter(trend.last().capacityMah),
             supporting = "${trend.last().sampleCount} samples · " +
-                "${trend.last().confidence.name.lowercase(Locale.getDefault())} confidence",
+                "${trend.last().confidence.name.lowercase()} confidence",
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(Spacing.xs))
@@ -2145,7 +2146,7 @@ private fun BatteryHealthTrendCard(
         )
         MethodDisclosure(
             text = "Daily median of $usableSamples samples. Axis keeps ≥5% span. " +
-                "Confidence: ${estimate?.confidence?.name?.lowercase(Locale.getDefault()) ?: "unavailable"}.",
+                "Confidence: ${estimate?.confidence?.name?.lowercase() ?: "unavailable"}.",
         )
     }
 }
@@ -2165,7 +2166,7 @@ private fun CapacityTrendTable(trend: List<CapacityTrendPoint>) {
                 )
                 Text(
                     text = "N ${point.sampleCount} · " +
-                        "${point.confidence.name.lowercase(Locale.getDefault())} confidence",
+                        "${point.confidence.name.lowercase()} confidence",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2225,7 +2226,7 @@ private fun CapacityTrendTable(trend: List<CapacityTrendPoint>) {
                     modifier = Modifier.weight(0.4f),
                 )
                 Text(
-                    point.confidence.name.lowercase(Locale.getDefault()),
+                    point.confidence.name.lowercase(),
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(0.7f),
                 )
@@ -2552,6 +2553,7 @@ private fun VoltageSagCard(
 
 @Composable
 private fun VoltageSagRow(sag: VoltageSag) {
+    val locale = LocalConfiguration.current.locales[0]
     Column {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             Text(
@@ -2568,7 +2570,7 @@ private fun VoltageSagRow(sag: VoltageSag) {
         Text(
             text = "${formatDateTime(sag.timestampMillis)} · ${sag.elapsedMillis / 1000} s" +
                 sag.currentMicroAmps?.let {
-                    " · current magnitude ${String.format(Locale.getDefault(), "%.0f mA", abs(it) / 1000.0)}"
+                    " · current magnitude ${String.format(locale, "%.0f mA", abs(it) / 1000.0)}"
                 }.orEmpty(),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2792,7 +2794,7 @@ private fun SessionComparisonCard(
         if (showTable) {
             if (pointsA.isEmpty() && pointsB.isEmpty()) {
                 Text(
-                    "Unavailable: no saved ${metric.label.lowercase(Locale.getDefault())} samples " +
+                    "Unavailable: no saved ${metric.label.lowercase()} samples " +
                         "overlap these session windows. Summary deltas below still use saved session aggregates.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2810,7 +2812,7 @@ private fun SessionComparisonCard(
                 valueFormatter = { metric.format(it) },
                 minValue = rangeMin,
                 maxValue = rangeMax,
-                emptyMessage = "No saved ${metric.label.lowercase(Locale.getDefault())} samples overlap " +
+                emptyMessage = "No saved ${metric.label.lowercase()} samples overlap " +
                     "these sessions; the summary deltas below still use saved session aggregates.",
             )
         }
