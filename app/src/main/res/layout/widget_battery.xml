@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <TextView
+        android:id="@+id/widget_battery_kicker"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="BATTERY"
+        android:textColor="#948979"
+        android:textSize="11sp"
+        android:letterSpacing="0.12" />
+
+    <TextView
+        android:id="@+id/widget_battery_level"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="--%"
+        android:textColor="#DFD0B8"
+        android:textSize="38sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/widget_battery_status"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Reading unavailable"
+        android:textColor="#DFD0B8"
+        android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/widget_battery_detail"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Open Battery Lab"
+        android:textColor="#948979"
+        android:textSize="11sp" />
+</LinearLayout>

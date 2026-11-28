@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="STORAGE"
+        android:textColor="#948979"
+        android:textSize="11sp"
+        android:letterSpacing="0.12" />
+
+    <TextView
+        android:id="@+id/widget_storage_free"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="--"
+        android:textColor="#DFD0B8"
+        android:textSize="30sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/widget_storage_detail"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Open Storage Care"
+        android:textColor="#948979"
+        android:textSize="11sp" />
+</LinearLayout>

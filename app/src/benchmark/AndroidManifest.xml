@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- Allows the BaselineProfileRule instrumentation test to record a startup
+             profile from the benchmark variant. Never shipped in release. -->
+        <profileable android:shell="true" />
+    </application>
+</manifest>

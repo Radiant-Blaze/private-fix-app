@@ -1,0 +1,712 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 5,
+    "identityHash": "78c0408ef1c800879081c8e47fb53465",
+    "entities": [
+      {
+        "tableName": "charging_sessions",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `startedAtMillis` INTEGER NOT NULL, `endedAtMillis` INTEGER NOT NULL, `startPercentage` INTEGER, `endPercentage` INTEGER, `durationMillis` INTEGER NOT NULL, `source` TEXT NOT NULL, `averageCurrentMicroAmps` INTEGER, `minVoltageMillivolts` INTEGER, `maxVoltageMillivolts` INTEGER, `averageVoltageMillivolts` INTEGER, `minTemperatureCelsius` REAL, `maxTemperatureCelsius` REAL, `averagePowerWatts` REAL, `peakPowerWatts` REAL, `observedOnly` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startedAtMillis",
+            "columnName": "startedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endedAtMillis",
+            "columnName": "endedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startPercentage",
+            "columnName": "startPercentage",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "endPercentage",
+            "columnName": "endPercentage",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "durationMillis",
+            "columnName": "durationMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "source",
+            "columnName": "source",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "averageCurrentMicroAmps",
+            "columnName": "averageCurrentMicroAmps",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "minVoltageMillivolts",
+            "columnName": "minVoltageMillivolts",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "maxVoltageMillivolts",
+            "columnName": "maxVoltageMillivolts",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "averageVoltageMillivolts",
+            "columnName": "averageVoltageMillivolts",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "minTemperatureCelsius",
+            "columnName": "minTemperatureCelsius",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "maxTemperatureCelsius",
+            "columnName": "maxTemperatureCelsius",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "averagePowerWatts",
+            "columnName": "averagePowerWatts",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "peakPowerWatts",
+            "columnName": "peakPowerWatts",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "observedOnly",
+            "columnName": "observedOnly",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_charging_sessions_startedAtMillis",
+            "unique": false,
+            "columnNames": [
+              "startedAtMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_charging_sessions_startedAtMillis` ON `${TABLE_NAME}` (`startedAtMillis`)"
+          }
+        ]
+      },
+      {
+        "tableName": "battery_capacity_samples",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestampMillis` INTEGER NOT NULL, `percentage` INTEGER NOT NULL, `chargeCounterMicroAmpHours` INTEGER NOT NULL, `estimatedFullCapacityMah` REAL NOT NULL, `method` TEXT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestampMillis",
+            "columnName": "timestampMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "percentage",
+            "columnName": "percentage",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "chargeCounterMicroAmpHours",
+            "columnName": "chargeCounterMicroAmpHours",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "estimatedFullCapacityMah",
+            "columnName": "estimatedFullCapacityMah",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "method",
+            "columnName": "method",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_battery_capacity_samples_timestampMillis",
+            "unique": false,
+            "columnNames": [
+              "timestampMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_battery_capacity_samples_timestampMillis` ON `${TABLE_NAME}` (`timestampMillis`)"
+          }
+        ]
+      },
+      {
+        "tableName": "diagnostic_reports",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `createdAtMillis` INTEGER NOT NULL, `title` TEXT NOT NULL, `overallStatus` TEXT NOT NULL, `reportJson` TEXT NOT NULL, `reportText` TEXT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtMillis",
+            "columnName": "createdAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "overallStatus",
+            "columnName": "overallStatus",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reportJson",
+            "columnName": "reportJson",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reportText",
+            "columnName": "reportText",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_diagnostic_reports_createdAtMillis",
+            "unique": false,
+            "columnNames": [
+              "createdAtMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_diagnostic_reports_createdAtMillis` ON `${TABLE_NAME}` (`createdAtMillis`)"
+          }
+        ]
+      },
+      {
+        "tableName": "maintenance_actions",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `performedAtMillis` INTEGER NOT NULL, `actionId` TEXT NOT NULL, `title` TEXT NOT NULL, `detail` TEXT NOT NULL, `result` TEXT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "performedAtMillis",
+            "columnName": "performedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "actionId",
+            "columnName": "actionId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "detail",
+            "columnName": "detail",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "result",
+            "columnName": "result",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_maintenance_actions_performedAtMillis",
+            "unique": false,
+            "columnNames": [
+              "performedAtMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_maintenance_actions_performedAtMillis` ON `${TABLE_NAME}` (`performedAtMillis`)"
+          }
+        ]
+      },
+      {
+        "tableName": "battery_samples",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestampMillis` INTEGER NOT NULL, `percentage` INTEGER, `currentMicroAmps` INTEGER, `voltageMillivolts` INTEGER, `temperatureCelsius` REAL, `powerWatts` REAL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestampMillis",
+            "columnName": "timestampMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "percentage",
+            "columnName": "percentage",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "currentMicroAmps",
+            "columnName": "currentMicroAmps",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "voltageMillivolts",
+            "columnName": "voltageMillivolts",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "temperatureCelsius",
+            "columnName": "temperatureCelsius",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "powerWatts",
+            "columnName": "powerWatts",
+            "affinity": "REAL"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_battery_samples_timestampMillis",
+            "unique": false,
+            "columnNames": [
+              "timestampMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_battery_samples_timestampMillis` ON `${TABLE_NAME}` (`timestampMillis`)"
+          }
+        ]
+      },
+      {
+        "tableName": "battery_stats_buckets",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `granularity` TEXT NOT NULL, `bucketStartMillis` INTEGER NOT NULL, `sampleCount` INTEGER NOT NULL, `percentageCount` INTEGER NOT NULL, `avgPercentage` REAL, `minPercentage` INTEGER, `maxPercentage` INTEGER, `currentCount` INTEGER NOT NULL, `avgCurrentMicroAmps` REAL, `minCurrentMicroAmps` INTEGER, `maxCurrentMicroAmps` INTEGER, `voltageCount` INTEGER NOT NULL, `avgVoltageMillivolts` REAL, `minVoltageMillivolts` INTEGER, `maxVoltageMillivolts` INTEGER, `temperatureCount` INTEGER NOT NULL, `avgTemperatureCelsius` REAL, `minTemperatureCelsius` REAL, `maxTemperatureCelsius` REAL, `powerCount` INTEGER NOT NULL, `avgPowerWatts` REAL, `maxPowerWatts` REAL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "granularity",
+            "columnName": "granularity",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bucketStartMillis",
+            "columnName": "bucketStartMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sampleCount",
+            "columnName": "sampleCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "percentageCount",
+            "columnName": "percentageCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "avgPercentage",
+            "columnName": "avgPercentage",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "minPercentage",
+            "columnName": "minPercentage",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "maxPercentage",
+            "columnName": "maxPercentage",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "currentCount",
+            "columnName": "currentCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "avgCurrentMicroAmps",
+            "columnName": "avgCurrentMicroAmps",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "minCurrentMicroAmps",
+            "columnName": "minCurrentMicroAmps",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "maxCurrentMicroAmps",
+            "columnName": "maxCurrentMicroAmps",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "voltageCount",
+            "columnName": "voltageCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "avgVoltageMillivolts",
+            "columnName": "avgVoltageMillivolts",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "minVoltageMillivolts",
+            "columnName": "minVoltageMillivolts",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "maxVoltageMillivolts",
+            "columnName": "maxVoltageMillivolts",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "temperatureCount",
+            "columnName": "temperatureCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "avgTemperatureCelsius",
+            "columnName": "avgTemperatureCelsius",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "minTemperatureCelsius",
+            "columnName": "minTemperatureCelsius",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "maxTemperatureCelsius",
+            "columnName": "maxTemperatureCelsius",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "powerCount",
+            "columnName": "powerCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "avgPowerWatts",
+            "columnName": "avgPowerWatts",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "maxPowerWatts",
+            "columnName": "maxPowerWatts",
+            "affinity": "REAL"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_battery_stats_buckets_granularity_bucketStartMillis",
+            "unique": true,
+            "columnNames": [
+              "granularity",
+              "bucketStartMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_battery_stats_buckets_granularity_bucketStartMillis` ON `${TABLE_NAME}` (`granularity`, `bucketStartMillis`)"
+          },
+          {
+            "name": "index_battery_stats_buckets_bucketStartMillis",
+            "unique": false,
+            "columnNames": [
+              "bucketStartMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_battery_stats_buckets_bucketStartMillis` ON `${TABLE_NAME}` (`bucketStartMillis`)"
+          }
+        ]
+      },
+      {
+        "tableName": "archived_diagnostic_reports",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`archiveId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `originalId` INTEGER NOT NULL, `createdAtMillis` INTEGER NOT NULL, `title` TEXT NOT NULL, `overallStatus` TEXT NOT NULL, `reportJson` TEXT NOT NULL, `reportText` TEXT NOT NULL, `archivedAtMillis` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "archiveId",
+            "columnName": "archiveId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "originalId",
+            "columnName": "originalId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtMillis",
+            "columnName": "createdAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "overallStatus",
+            "columnName": "overallStatus",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reportJson",
+            "columnName": "reportJson",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reportText",
+            "columnName": "reportText",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "archivedAtMillis",
+            "columnName": "archivedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "archiveId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_archived_diagnostic_reports_originalId",
+            "unique": true,
+            "columnNames": [
+              "originalId"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_archived_diagnostic_reports_originalId` ON `${TABLE_NAME}` (`originalId`)"
+          },
+          {
+            "name": "index_archived_diagnostic_reports_createdAtMillis",
+            "unique": false,
+            "columnNames": [
+              "createdAtMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_archived_diagnostic_reports_createdAtMillis` ON `${TABLE_NAME}` (`createdAtMillis`)"
+          },
+          {
+            "name": "index_archived_diagnostic_reports_archivedAtMillis",
+            "unique": false,
+            "columnNames": [
+              "archivedAtMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_archived_diagnostic_reports_archivedAtMillis` ON `${TABLE_NAME}` (`archivedAtMillis`)"
+          },
+          {
+            "name": "index_archived_diagnostic_reports_overallStatus",
+            "unique": false,
+            "columnNames": [
+              "overallStatus"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_archived_diagnostic_reports_overallStatus` ON `${TABLE_NAME}` (`overallStatus`)"
+          }
+        ]
+      },
+      {
+        "tableName": "archived_maintenance_actions",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`archiveId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `originalId` INTEGER NOT NULL, `performedAtMillis` INTEGER NOT NULL, `actionId` TEXT NOT NULL, `title` TEXT NOT NULL, `detail` TEXT NOT NULL, `result` TEXT NOT NULL, `archivedAtMillis` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "archiveId",
+            "columnName": "archiveId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "originalId",
+            "columnName": "originalId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "performedAtMillis",
+            "columnName": "performedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "actionId",
+            "columnName": "actionId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "detail",
+            "columnName": "detail",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "result",
+            "columnName": "result",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "archivedAtMillis",
+            "columnName": "archivedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "archiveId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_archived_maintenance_actions_originalId",
+            "unique": true,
+            "columnNames": [
+              "originalId"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_archived_maintenance_actions_originalId` ON `${TABLE_NAME}` (`originalId`)"
+          },
+          {
+            "name": "index_archived_maintenance_actions_performedAtMillis",
+            "unique": false,
+            "columnNames": [
+              "performedAtMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_archived_maintenance_actions_performedAtMillis` ON `${TABLE_NAME}` (`performedAtMillis`)"
+          },
+          {
+            "name": "index_archived_maintenance_actions_archivedAtMillis",
+            "unique": false,
+            "columnNames": [
+              "archivedAtMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_archived_maintenance_actions_archivedAtMillis` ON `${TABLE_NAME}` (`archivedAtMillis`)"
+          },
+          {
+            "name": "index_archived_maintenance_actions_actionId",
+            "unique": false,
+            "columnNames": [
+              "actionId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_archived_maintenance_actions_actionId` ON `${TABLE_NAME}` (`actionId`)"
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '78c0408ef1c800879081c8e47fb53465')"
+    ]
+  }
+}

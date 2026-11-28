@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_battery_short">Battery Lab</string>
+    <string name="shortcut_battery_long">Open live battery readings and history</string>
+    <string name="shortcut_diag_short">Diagnostics</string>
+    <string name="shortcut_diag_long">Open the diagnostic workspace</string>
+    <string name="shortcut_reports_short">Reports</string>
+    <string name="shortcut_reports_long">Open saved local audit reports</string>
+</resources>

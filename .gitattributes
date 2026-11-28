@@ -1,0 +1,22 @@
+# Line-ending policy: commit text as LF, independent of Windows checkout.
+* text=auto eol=lf
+
+# Binary assets.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.apk binary
+*.aab binary
+*.jar binary
+*.jks binary
+*.keystore binary
+*.zip binary
+*.pdf binary
+*.perfetto-trace binary

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="battery_lab"
+        android:enabled="true"
+        android:icon="@drawable/ic_notification"
+        android:shortcutShortLabel="@string/shortcut_battery_short"
+        android:shortcutLongLabel="@string/shortcut_battery_long">
+        <intent
+            android:action="com.privatefix.app.SHORTCUT"
+            android:targetPackage="com.privatefix.app"
+            android:targetClass="com.privatefix.app.MainActivity">
+            <extra android:name="shortcut_destination" android:value="battery_lab" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="diagnostics"
+        android:enabled="true"
+        android:icon="@drawable/ic_notification"
+        android:shortcutShortLabel="@string/shortcut_diag_short"
+        android:shortcutLongLabel="@string/shortcut_diag_long">
+        <intent
+            android:action="com.privatefix.app.SHORTCUT"
+            android:targetPackage="com.privatefix.app"
+            android:targetClass="com.privatefix.app.MainActivity">
+            <extra android:name="shortcut_destination" android:value="health" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="reports"
+        android:enabled="true"
+        android:icon="@drawable/ic_notification"
+        android:shortcutShortLabel="@string/shortcut_reports_short"
+        android:shortcutLongLabel="@string/shortcut_reports_long">
+        <intent
+            android:action="com.privatefix.app.SHORTCUT"
+            android:targetPackage="com.privatefix.app"
+            android:targetClass="com.privatefix.app.MainActivity">
+            <extra android:name="shortcut_destination" android:value="reports" />
+        </intent>
+    </shortcut>
+</shortcuts>

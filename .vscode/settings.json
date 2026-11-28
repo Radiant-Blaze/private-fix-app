@@ -1,0 +1,13 @@
+{
+  "files.eol": "\n",
+  "files.insertFinalNewline": true,
+  "files.trimTrailingWhitespace": true,
+  "editor.detectIndentation": false,
+  "editor.tabSize": 4,
+  "kotlin.compiler.jvmTarget": "17",
+  "search.exclude": {
+    "**/build": true,
+    "**/.gradle": true,
+    "**/dist": true
+  }
+}
