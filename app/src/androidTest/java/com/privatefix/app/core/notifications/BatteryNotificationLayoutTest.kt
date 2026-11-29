@@ -155,6 +155,44 @@ class BatteryNotificationLayoutTest {
         }
     }
 
+    /**
+     * Regression: unplugging must refresh the ongoing card without opening the app.
+     * The service listens to the power/battery broadcasts in addition to its loop.
+     */
+    @Test
+    fun unplugRefreshesOngoingNotificationWithoutOpeningApp() {
+        runBlocking { settings.setPersistentBatteryNotificationEnabled(true) }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            runBlocking {
+                withTimeout(20_000) { settings.monitorHeartbeatMillis.first { it > 0L } }
+            }
+            assertNotNull("monitor card was not posted", awaitCondition(20_000) { ongoingMonitorCard() })
+            shell("dumpsys battery unplug")
+            shell("dumpsys battery set status 3")
+            try {
+                val refreshed = awaitCondition(30_000) {
+                    ongoingMonitorCard()?.takeIf { posted ->
+                        val title = posted.notification.extras
+                            .getCharSequence(Notification.EXTRA_TITLE)
+                            ?.toString()
+                            .orEmpty()
+                        val text = posted.notification.extras
+                            .getCharSequence(Notification.EXTRA_TEXT)
+                            ?.toString()
+                            .orEmpty()
+                        "Discharging" in title || "No power" in text || "Discharging" in text
+                    }
+                }
+                assertNotNull(
+                    "unplug did not refresh the ongoing notification; open-app requirement regressed",
+                    refreshed,
+                )
+            } finally {
+                shell("dumpsys battery reset")
+            }
+        }
+    }
+
     private fun ongoingMonitorCard(): android.service.notification.StatusBarNotification? =
         manager.activeNotifications.firstOrNull { posted ->
             posted.isOngoing &&

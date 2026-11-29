@@ -28,7 +28,7 @@ default, deletions require explicit review, and scheduled scans only notify —
 they never delete.
 
 - **Package:** `com.privatefix.app`
-- **Version:** 1.1.0 (versionCode 5)
+- **Version:** 1.6.0 (versionCode 10)
 - **SDKs:** minSdk 26 / targetSdk 36 / compileSdk 37
 
 ## Features
@@ -45,8 +45,21 @@ they never delete.
   acknowledge/ignore, partial-audit resume, diffs, and local reports.
 - **Reports & history** — searchable report library, detail/export, Paging 3
   archive, encrypted backup/restore, and legacy history.
-- **System tools** — Security, Applications, Network, MediaProvider, Sensors,
-  Device Monitor, Repair Center, Permissions, and Settings.
+- **App Insights** — optional Usage Access for per-app storage, cache, Wi-Fi/mobile
+  counters, last-used time, standby bucket and unused-app review. Read-only; no
+  cache clearing or automatic uninstall.
+- **Storage Guardian** — perceptual near-duplicate review, corrupt-media checks,
+  verified SAF archive/copy to SD, Photo Picker quick clean, and new-since-scan
+  differences. Nothing is selected or deleted automatically.
+- **Battery & Thermal Coach** — charging-habit observations, an optional 80%
+  reminder, and a monitor-only thermal timeline with correlation caveats.
+- **Privacy Watch** — local app-change review (version, installer, signer,
+  permissions, special access), a folder-bounded EXIF GPS audit with verified
+  GPS-free copies, and a maintenance digest.
+- **System tools** — Security, Privacy Watch, Applications, Network, MediaProvider,
+  Sensors, Device Monitor, Repair Center, Permissions, and Settings.
+- **Platform integration** — storage Quick Settings tile, storage launcher shortcut,
+  battery/storage widgets, and deep links.
 - **Notifications** — optional event channels and a standard ongoing battery
   monitor notification with Android 16 Live Update promotion where eligible.
 - **Accessibility** — scalable type, TalkBack chart stepping, dot+label status,
@@ -56,11 +69,11 @@ they never delete.
 
 ## Tech stack
 
-- **Kotlin 2.2.10** and **Jetpack Compose** with Material 3.
+- **Kotlin 2.4.21** and **Jetpack Compose** with Material 3.
 - **Room 2.7.2 + SQLCipher 4.6.1** for encrypted local history.
 - **DataStore** for settings, **WorkManager** for audits/scheduled scans,
   **Paging 3** for archived history.
-- **Gradle 9.6.0**, **AGP 9.5.2**, JDK 21+ for CI.
+- **Gradle 9.9.2**, **AGP 9.5.3**, JDK 21+ for CI.
 - **JVM tests, instrumentation, Compose UI tests, golden charts,
   Macrobenchmark, Baseline Profile**.
 
@@ -88,7 +101,7 @@ they never delete.
 ### Prerequisites
 
 - Android Studio with Android SDK 37 and build-tools 36.0.0.
-- JDK 21 or newer; the wrapper is Gradle 9.6.0.
+- JDK 21 or newer; the wrapper is Gradle 9.9.2.
 - For device runs: an API 26+ phone/emulator.
 
 ### Build
@@ -118,9 +131,9 @@ Release signing requires a private `keystore.properties` and `keystore/`
 
 | Artifact | Size |
 |---|---:|
-| `app-arm64-v8a-release.apk` | ~8.1 MB |
-| `app-armeabi-v7a-release.apk` | ~6.4 MB |
-| `app-universal-release.apk` | ~24 MB |
+| `app-arm64-v8a-release.apk` | 4,689,333 bytes |
+| `app-armeabi-v7a-release.apk` | 3,636,023 bytes |
+| `app-universal-release.apk` | 10,366,223 bytes |
 
 ## Verification
 
@@ -132,12 +145,12 @@ gradlew.bat :app:connectedDebugAndroidTest
 
 Current evidence:
 
-- JVM: **351 passed**
-- Instrumentation: **160/162**; two order-sensitive notification/threshold
-  tests pass in isolation.
-- Lint: **0 errors**, 71 warnings, 5 hints.
+- JVM: **477 passed**.
+- Instrumentation: **163/163 passed** on the API 37 emulator, including the
+  unplug notification-refresh regression.
+- Lint: **0 errors**, 78 warnings, 5 hints.
 - Startup Macrobenchmark median: baseline **2,746 ms**, uncompiled **2,919 ms**,
-  full **2,285 ms** (API 37 emulator, directional only).
+  full **2,285 ms** (pre-campaign API 37 emulator, directional only).
 
 See `docs/TEST_RESULTS.md` and `.agents/TESTING.md`.
 

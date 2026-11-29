@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Person
@@ -118,6 +119,7 @@ enum class Destination(
     Applications("applications", "Applications", Icons.Filled.AccountBox),
     Network("network", "Network", Icons.Filled.Share),
     Security("security", "Security", Icons.Filled.Lock),
+    PrivacyWatch("privacy_watch", "Privacy Watch", Icons.Filled.Info),
     Sensors("sensors", "Sensors", Icons.Filled.Face),
     MediaProvider("media", "MediaProvider", Icons.Filled.PlayArrow),
     Reports("reports", "Reports", Icons.Filled.Email),

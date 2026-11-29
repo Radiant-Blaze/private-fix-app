@@ -43,6 +43,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privatefix.app.core.notifications.BatteryNotificationService
+import com.privatefix.app.core.usage.UsageAccess
+import com.privatefix.app.core.usage.UsageAccessState
 import com.privatefix.app.data.repositories.SettingsRepository
 import com.privatefix.app.ui.components.ScreenHeader
 import com.privatefix.app.ui.theme.Spacing
@@ -64,6 +66,7 @@ fun PermissionsScreen(
         mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
     }
     var allFilesNow by remember { mutableStateOf(allFilesGranted) }
+    var usageAccessState by remember { mutableStateOf(UsageAccess.state(context)) }
     var showBatteryRationale by remember { mutableStateOf(false) }
     var showAllFilesRationale by remember { mutableStateOf(false) }
     val monitorSettings = remember { SettingsRepository(context) }
@@ -79,6 +82,7 @@ fun PermissionsScreen(
                     NotificationManagerCompat.from(context).areNotificationsEnabled()
                 allFilesNow = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
                     Environment.isExternalStorageManager()
+                usageAccessState = UsageAccess.state(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -156,6 +160,22 @@ fun PermissionsScreen(
                             }
                         }
                     },
+                )
+                PermissionDivider()
+                PermissionRow(
+                    title = "Usage access (App Insights)",
+                    risk = "Medium · optional on-device app statistics",
+                    status = when (usageAccessState) {
+                        UsageAccessState.GRANTED -> "Granted (optional)"
+                        UsageAccessState.DENIED -> "Denied in Android"
+                        UsageAccessState.NOT_SET -> "Not granted (optional)"
+                        UsageAccessState.UNKNOWN -> "Not readable"
+                    },
+                    purpose = "Optional App Insights: per-app storage, Wi-Fi/mobile byte counters, " +
+                        "last used and standby bucket for launcher-visible apps. Read-only; no " +
+                        "cache clearing or packet capture.",
+                    actionHint = "Open Android Usage Access settings",
+                    onClick = { UsageAccess.openSettings(context) },
                 )
                 PermissionDivider()
                 PermissionRow(
@@ -266,6 +286,17 @@ fun PermissionsScreen(
                         },
                     )
                 }
+                Text(
+                    text = "Realme / ColorOS note: if the ongoing notification stops updating " +
+                        "when the app is in the background, open Settings → Battery → App " +
+                        "battery management → Phone Monitor and allow auto-launch, foreground " +
+                        "activity and background activity. If App Quick Freeze is enabled for " +
+                        "this app, disable it there. Android gives an app no API to override " +
+                        "an OEM package freeze.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                )
             }
         }
 
@@ -297,7 +328,6 @@ fun PermissionsScreen(
                         "Device administrator",
                         "VPN service",
                         "Display over other apps",
-                        "Usage access / app usage history",
                         "Exact alarms",
                         "Location",
                         "Contacts / SMS / call log",
@@ -310,8 +340,10 @@ fun PermissionsScreen(
                     }
                     Spacer(Modifier.height(Spacing.md))
                     Text(
-                        text = "Declared normal permissions: ACCESS_NETWORK_STATE, FOREGROUND_SERVICE, " +
-                            "FOREGROUND_SERVICE_SPECIAL_USE. Install-time capabilities, not runtime grants.",
+                        text = "Declared permissions: ACCESS_NETWORK_STATE, FOREGROUND_SERVICE, " +
+                            "FOREGROUND_SERVICE_SPECIAL_USE, POST_NOTIFICATIONS, POST_PROMOTED_NOTIFICATIONS. " +
+                            "PACKAGE_USAGE_STATS and MANAGE_EXTERNAL_STORAGE are optional special access " +
+                            "granted only from Android settings.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

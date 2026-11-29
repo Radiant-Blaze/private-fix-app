@@ -14,6 +14,11 @@
          install-time permission; the notification falls back to the existing card when
          the platform or user does not allow promotion. -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <!-- Optional App Insights feature. Special app access, granted only from system
+         settings; read-only stats for launcher-visible apps. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
 
     <!-- Scoped visibility for the app inventory: only launcher apps are enumerated. -->
     <queries>
@@ -30,6 +35,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.PhoneMonitor">
 
@@ -73,6 +79,17 @@
             android:exported="true"
             android:icon="@drawable/ic_notification"
             android:label="Phone Monitor battery"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".core.widgets.StorageTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_notification"
+            android:label="Storage scan"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

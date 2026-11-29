@@ -6,4 +6,6 @@
     <string name="shortcut_diag_long">Open the diagnostic workspace</string>
     <string name="shortcut_reports_short">Reports</string>
     <string name="shortcut_reports_long">Open saved local audit reports</string>
+    <string name="shortcut_storage_short">Storage scan</string>
+    <string name="shortcut_storage_long">Open Storage Care and review removable files</string>
 </resources>

@@ -72,6 +72,12 @@ class ChartGoldenMatrixTest {
     private val defaultLocale = Locale.getDefault()
     private val defaultTimeZone = TimeZone.getDefault()
 
+    @org.junit.Before
+    fun wakeDevice() {
+        instrumentation.uiAutomation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close()
+        instrumentation.uiAutomation.executeShellCommand("wm dismiss-keyguard").close()
+    }
+
     @After
     fun restoreEnvironment() {
         Locale.setDefault(defaultLocale)

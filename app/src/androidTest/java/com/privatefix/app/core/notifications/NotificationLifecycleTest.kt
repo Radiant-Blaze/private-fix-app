@@ -371,7 +371,7 @@ class NotificationLifecycleTest {
     }
 
     /**
-     * Item 113: the manifest declares three enabled shortcuts that target MainActivity
+     * Item 113: the manifest declares four enabled shortcuts that target MainActivity
      * and carry destination extras resolving to the expected routes.
      *
      * The definitions are read from the packaged XML resource rather than from
@@ -381,10 +381,10 @@ class NotificationLifecycleTest {
      * activity handles the same extras.
      */
     @Test
-    fun staticShortcutsDeclareRoutesForBatteryDiagnosticsAndReports() {
+    fun staticShortcutsDeclareRoutesForBatteryDiagnosticsReportsAndStorage() {
         val shortcuts = readShortcutDefinitions()
         assertEquals(
-            setOf("battery_lab", "diagnostics", "reports"),
+            setOf("battery_lab", "diagnostics", "reports", "storage_scan"),
             shortcuts.map { it.id }.toSet(),
         )
 
@@ -392,6 +392,7 @@ class NotificationLifecycleTest {
             "battery_lab" to Destination.BatteryLab,
             "diagnostics" to Destination.Diagnostics,
             "reports" to Destination.Reports,
+            "storage_scan" to Destination.StorageCare,
         )
         expected.forEach { (id, destination) ->
             val shortcut = shortcuts.single { it.id == id }

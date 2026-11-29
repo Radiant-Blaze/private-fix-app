@@ -14,8 +14,8 @@ android {
         applicationId = "com.privatefix.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.1.0"
+        versionCode = 10
+        versionName = "1.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     sourceSets {
@@ -103,6 +103,20 @@ android {
             isUniversalApk = true
         }
     }
+}
+
+configurations.matching { it.name.contains("AndroidTest") }.configureEach {
+    // room-testing 2.8.5 ships serializers generated against 1.8.1, while the app
+    // runtime consistently resolves 1.7.3. Keep the instrumentation classpath on
+    // the matching serialization runtime so migration schema parsing does not
+    // throw AbstractMethodError on API 37.
+    resolutionStrategy.force(
+        "org.jetbrains.kotlinx:kotlinx-serialization-core:1.8.1",
+        "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.8.1",
+        "org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1",
+        "org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.8.1",
+        "org.jetbrains.kotlinx:kotlinx-serialization-bom:1.8.1",
+    )
 }
 
 dependencies {

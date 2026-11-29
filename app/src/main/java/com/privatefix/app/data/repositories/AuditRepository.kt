@@ -70,6 +70,18 @@ class AuditRepository(private val context: Context) {
         )
     }
 
+    /**
+     * Reads only the installed-app inventory. Privacy Watch uses this instead of
+     * [collect] so a refresh needs no special access and does not run storage or
+     * sensor work.
+     */
+    suspend fun collectAppInventory(): List<AppInventoryItem> = withContext(Dispatchers.IO) {
+        val accessibility = accessibilityPackages()
+        val notificationListeners = notificationListenerPackages()
+        val deviceAdmins = deviceAdminPackages()
+        installedApps(accessibility, notificationListeners, deviceAdmins)
+    }
+
     private fun accessibilityPackages(): List<String> = runCatching {
         Settings.Secure.getString(
             context.contentResolver,

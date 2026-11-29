@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -97,6 +98,8 @@ import com.privatefix.app.domain.StoragePreset
 import com.privatefix.app.domain.StoragePresets
 import com.privatefix.app.domain.StorageTrashPlanner
 import com.privatefix.app.domain.TreemapTile
+import com.privatefix.app.domain.media.MediaIntegrityStatus
+import com.privatefix.app.domain.media.MediaKinds
 import com.privatefix.app.domain.treemap
 import com.privatefix.app.ui.WindowWidthClass
 import com.privatefix.app.ui.components.CompactStatus
@@ -111,6 +114,8 @@ import com.privatefix.app.ui.components.SectionHeader
 import com.privatefix.app.ui.rememberWindowWidthClass
 import com.privatefix.app.ui.theme.LocalStatusColors
 import com.privatefix.app.ui.theme.Spacing
+
+private const val QUICK_CLEAN_PICK_LIMIT = 100
 
 @Composable
 fun StorageCareScreen(
@@ -136,6 +141,8 @@ fun StorageCareScreen(
     var showNomediaCreateConfirm by remember { mutableStateOf(false) }
     var showNomediaRemoveConfirm by remember { mutableStateOf(false) }
     var showSaveFilterDialog by remember { mutableStateOf(false) }
+    var showArchiveDeleteConfirm by remember { mutableStateOf(false) }
+    var showQuickCleanPermanentConfirm by remember { mutableStateOf(false) }
     var evidenceCandidate by remember { mutableStateOf<StorageCandidate?>(null) }
     var pendingProtectedFolder by remember { mutableStateOf<Uri?>(null) }
     var pendingProtectedRemoval by remember { mutableStateOf<String?>(null) }
@@ -203,6 +210,42 @@ fun StorageCareScreen(
             viewModel.exportManifest(uri) { message ->
                 snackbarScope.launch {
                     snackbarHostState?.showSnackbar(message ?: "Deletion manifest exported.")
+                }
+            }
+        }
+    }
+    val archiveDestinationPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.setArchiveDestination(uri)
+    }
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(QUICK_CLEAN_PICK_LIMIT),
+    ) { uris: List<Uri> ->
+        viewModel.onQuickCleanPicked(uris)
+    }
+    val quickCleanLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        viewModel.onQuickCleanCompleted(result.resultCode == Activity.RESULT_OK) { message ->
+            snackbarScope.launch { snackbarHostState?.showSnackbar(message) }
+        }
+    }
+
+    fun launchQuickCleanRequest(permanent: Boolean) {
+        viewModel.prepareQuickCleanDelete(permanent = permanent) { sender, _, error ->
+            if (sender == null) {
+                snackbarScope.launch {
+                    snackbarHostState?.showSnackbar(error ?: "Quick clean is unavailable for this selection.")
+                }
+            } else {
+                val launched = runCatching {
+                    quickCleanLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                }
+                if (launched.isFailure) {
+                    viewModel.onQuickCleanCompleted(false) { message ->
+                        snackbarScope.launch { snackbarHostState?.showSnackbar(message) }
+                    }
                 }
             }
         }
@@ -455,7 +498,17 @@ fun StorageCareScreen(
             }
         }
         state.scanDiff?.let { diff ->
-            item { ScanDiffPanel(diff = diff) }
+            item {
+                ScanDiffPanel(
+                    diff = diff,
+                    inaccessible = InaccessibleDelta(
+                        current = state.scanInaccessibleCount,
+                        added = state.scanInaccessibleNewCount,
+                        resolved = state.scanInaccessibleResolvedCount,
+                        examined = state.scanIntegrityExaminedCount,
+                    ),
+                )
+            }
         }
         if (state.candidates.isNotEmpty()) {
             item {
@@ -534,6 +587,81 @@ fun StorageCareScreen(
                     onExplain = { evidenceCandidate = it },
                 )
             }
+        }
+        item {
+            SectionHeader(title = "Media review", hint = "Read-only checks")
+        }
+        item {
+            MediaGuardianPanel(
+                state = state,
+                hasSelectedFolder = state.treeUri != null,
+                onToggleCandidate = viewModel::toggleSelection,
+                onScanNearDuplicates = { treeWide ->
+                    viewModel.scanNearDuplicates(treeWide) { scanned, groups, error ->
+                        snackbarScope.launch {
+                            snackbarHostState?.showSnackbar(
+                                error ?: "Hashed $scanned image(s); $groups visually similar group(s). " +
+                                    "Nothing was selected or deleted.",
+                            )
+                        }
+                    }
+                },
+                onScanIntegrity = { treeWide ->
+                    viewModel.scanMediaIntegrity(treeWide) { examined, corrupt, inaccessible, error ->
+                        snackbarScope.launch {
+                            snackbarHostState?.showSnackbar(
+                                error ?: "Inspected $examined media item(s); $corrupt confirmed corrupt, " +
+                                    "$inaccessible inaccessible. Nothing was changed.",
+                            )
+                        }
+                    }
+                },
+            )
+        }
+        item {
+            ArchivePanel(
+                state = state,
+                onPickDestination = { archiveDestinationPicker.launch(null) },
+                onClearDestination = viewModel::clearArchiveDestination,
+                onCopySelected = {
+                    viewModel.archiveSelected { copied, failed, error ->
+                        snackbarScope.launch {
+                            snackbarHostState?.showSnackbar(
+                                error ?: "Archive finished: $copied verified copy/copies, $failed failed. " +
+                                    "Sources were preserved.",
+                            )
+                        }
+                    }
+                },
+                onRetryFailed = {
+                    viewModel.retryFailedArchives { copied, failed, error ->
+                        snackbarScope.launch {
+                            snackbarHostState?.showSnackbar(
+                                error ?: "Retry finished: $copied verified, $failed failed. Sources were preserved.",
+                            )
+                        }
+                    }
+                },
+                onDeleteVerified = { showArchiveDeleteConfirm = true },
+                onClearJournal = {
+                    viewModel.clearArchiveJournal { message ->
+                        snackbarScope.launch { snackbarHostState?.showSnackbar(message) }
+                    }
+                },
+            )
+        }
+        item {
+            QuickCleanPanel(
+                state = state,
+                onPick = {
+                    photoPicker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+                    )
+                },
+                onTrash = { launchQuickCleanRequest(permanent = false) },
+                onDeletePermanently = { showQuickCleanPermanentConfirm = true },
+                onClear = viewModel::clearQuickClean,
+            )
         }
         state.privacyCheckStatus?.let { status ->
             item { Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -1120,6 +1248,98 @@ fun StorageCareScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showArchiveDeleteConfirm) {
+        val verified = state.archiveItems.filter { it.canDeleteSource() }
+        AlertDialog(
+            onDismissRequest = { showArchiveDeleteConfirm = false },
+            title = { Text("Delete verified sources?") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        "Android will delete ${verified.size} source file(s) only after re-reading each " +
+                            "destination copy and the source itself, matching byte counts and SHA-256.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(Spacing.sm))
+                    verified.take(8).forEach { item ->
+                        Text(
+                            "· ${item.source.displayName} → ${item.destinationName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (verified.size > 8) {
+                        Text(
+                            "… ${verified.size - 8} more",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.height(Spacing.sm))
+                    Text(
+                        "Destination copies are kept. Source deletion cannot be undone. Files whose " +
+                            "destination fails verification, or whose provider forbids deletion, are kept.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showArchiveDeleteConfirm = false
+                        viewModel.deleteVerifiedArchivedSources { deleted, failed, error ->
+                            snackbarScope.launch {
+                                snackbarHostState?.showSnackbar(
+                                    error ?: "Deleted $deleted verified source(s); $failed kept. " +
+                                        "Destination copies were kept.",
+                                )
+                            }
+                        }
+                    },
+                    enabled = verified.isNotEmpty(),
+                ) { Text("Delete sources") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showArchiveDeleteConfirm = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showQuickCleanPermanentConfirm) {
+        AlertDialog(
+            onDismissRequest = { showQuickCleanPermanentConfirm = false },
+            title = { Text("Delete picked media permanently?") },
+            text = {
+                Text(
+                    "Permanent deletion cannot be undone. Android will show its own consent dialog " +
+                        "after you continue. The app has no media permission and cannot verify or undo " +
+                        "the result. Cancel to keep every picked item.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showQuickCleanPermanentConfirm = false
+                        launchQuickCleanRequest(permanent = true)
+                    },
+                    shape = MaterialTheme.shapes.small,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text("Continue") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showQuickCleanPermanentConfirm = false }) { Text("Cancel") }
             },
         )
     }
@@ -2013,8 +2233,525 @@ private fun CandidateRow(
     }
 }
 
+private data class InaccessibleDelta(
+    val current: Int,
+    val added: Int,
+    val resolved: Int?,
+    val examined: Int,
+)
+
 @Composable
-private fun ScanDiffPanel(diff: ScanDiff) {
+private fun MediaGuardianPanel(
+    state: StorageCareUiState,
+    hasSelectedFolder: Boolean,
+    onToggleCandidate: (String) -> Unit,
+    onScanNearDuplicates: (treeWide: Boolean) -> Unit,
+    onScanIntegrity: (treeWide: Boolean) -> Unit,
+) {
+    val imageCount = remember(state.candidates) {
+        state.candidates.count {
+            it.sizeBytes > 0L &&
+                MediaKinds.isProbablyDecodableImage(it.name, Build.VERSION.SDK_INT)
+        }
+    }
+    val candidateUris = remember(state.candidates) {
+        state.candidates.mapTo(HashSet<String>()) { it.uriString }
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            text = "Near-duplicate and media integrity",
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            "Appearance hashes find similar images; they never prove byte identity. " +
+                "An exact duplicate group still requires the SHA-256 check. Integrity checks are bounded, " +
+                "cancellable, and never select or delete anything.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(Spacing.xs))
+        OutlinedButton(
+            onClick = { onScanNearDuplicates(false) },
+            enabled = !state.isWorking && !state.isScanning && imageCount >= 2,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+        ) {
+            Text("Check near-duplicates in current results ($imageCount images)")
+        }
+        if (hasSelectedFolder) {
+            Spacer(Modifier.height(Spacing.xs))
+            OutlinedButton(
+                onClick = { onScanNearDuplicates(true) },
+                enabled = !state.isWorking && !state.isScanning,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            ) {
+                Text("Check near-duplicates in the selected folder")
+            }
+        }
+        Spacer(Modifier.height(Spacing.xs))
+        OutlinedButton(
+            onClick = { onScanIntegrity(false) },
+            enabled = !state.isWorking && !state.isScanning && state.candidates.isNotEmpty(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+        ) {
+            Text("Check integrity of current results")
+        }
+        if (hasSelectedFolder) {
+            Spacer(Modifier.height(Spacing.xs))
+            OutlinedButton(
+                onClick = { onScanIntegrity(true) },
+                enabled = !state.isWorking && !state.isScanning,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            ) {
+                Text("Check all media in the selected folder")
+            }
+        }
+        state.similarMediaStatus?.let { status ->
+            Spacer(Modifier.height(Spacing.xs))
+            Text(
+                text = status,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        if (state.similarMediaGroups.isNotEmpty()) {
+            Spacer(Modifier.height(Spacing.sm))
+            Text(
+                text = "Visually similar groups (not identical)",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            state.similarMediaGroups.take(8).forEachIndexed { index, group ->
+                Spacer(Modifier.height(Spacing.sm))
+                Text(
+                    "Similar group ${index + 1} · ${group.members.size} item(s) · " +
+                        "max hash distance ${group.maxDistance} of 64",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                group.members.forEach { member ->
+                    val reviewable = member.uriString in candidateUris
+                    SimilarMediaMemberRow(
+                        member = member,
+                        selected = reviewable && member.uriString in state.selectedUris,
+                        reviewable = reviewable,
+                        onToggle = { onToggleCandidate(member.uriString) },
+                    )
+                    Spacer(Modifier.height(Spacing.xs))
+                }
+            }
+            if (state.similarMediaGroups.size > 8) {
+                Text(
+                    "… ${state.similarMediaGroups.size - 8} more similar group(s)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        state.integrityStatus?.let { status ->
+            Spacer(Modifier.height(Spacing.xs))
+            Text(
+                text = status,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        val findings = state.integrityResults.filter { it.status != MediaIntegrityStatus.VERIFIED }
+        if (findings.isNotEmpty()) {
+            Spacer(Modifier.height(Spacing.sm))
+            Text(
+                text = "Integrity findings",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.semantics { heading() },
+            )
+            findings.take(12).forEach { finding ->
+                Text(
+                    text = "${finding.displayName ?: finding.itemId} · ${finding.status.label}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = when (finding.status) {
+                        MediaIntegrityStatus.CONFIRMED_CORRUPT,
+                        MediaIntegrityStatus.INACCESSIBLE,
+                        -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+                Text(
+                    text = finding.detail,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (findings.size > 12) {
+                Text(
+                    "… ${findings.size - 12} more finding(s)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                "Findings are reported only. Nothing was selected, moved, or deleted.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SimilarMediaMemberRow(
+    member: SimilarMediaMember,
+    selected: Boolean,
+    reviewable: Boolean,
+    onToggle: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                else androidx.compose.ui.graphics.Color.Transparent,
+            )
+            .semantics {
+                stateDescription = when {
+                    !reviewable -> "Comparison only"
+                    selected -> "Selected"
+                    else -> "Not selected"
+                }
+            }
+            .clickable(
+                enabled = reviewable,
+                onClickLabel = if (selected) "Deselect file" else "Select file",
+                onClick = onToggle,
+            ),
+    ) {
+        Row(
+            modifier = Modifier.padding(vertical = Spacing.xs),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Checkbox(
+                checked = selected,
+                onCheckedChange = if (reviewable) {
+                    { onToggle() }
+                } else {
+                    null
+                },
+                enabled = reviewable,
+            )
+            Column(Modifier.weight(1f)) {
+                Text(text = member.displayName, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = member.relativePath,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = formatBytes(member.sizeBytes) +
+                        member.modifiedMillis?.let { " · ${formatDateTime(it)}" }.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (!reviewable) {
+                    Text(
+                        text = "Not in the current candidate review set; shown for comparison only.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArchivePanel(
+    state: StorageCareUiState,
+    onPickDestination: () -> Unit,
+    onClearDestination: () -> Unit,
+    onCopySelected: () -> Unit,
+    onRetryFailed: () -> Unit,
+    onDeleteVerified: () -> Unit,
+    onClearJournal: () -> Unit,
+) {
+    val verified = state.archiveItems.count { item ->
+        item.canDeleteSource() &&
+            !StorageExclusions.isProtected(item.source.uriString, "", state.protectedFolders)
+    }
+    val retryable = state.archiveItems.count {
+        it.state == StorageArchivePlanner.ArchiveState.PLANNED ||
+            it.state == StorageArchivePlanner.ArchiveState.FAILED ||
+            it.state == StorageArchivePlanner.ArchiveState.ROLLED_BACK ||
+            it.state == StorageArchivePlanner.ArchiveState.CANCELLED
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            text = "Archive a verified copy",
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            "Copies the reviewed selection into a folder you choose. Every copy is re-read and " +
+                "compared by byte count and SHA-256. The source is kept by default; deleting a source " +
+                "is a separate action allowed only after verification.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(Spacing.xs))
+        Text(
+            text = state.archiveDestination?.let { "Destination: ${StorageExclusions.label(it.toString())}" }
+                ?: "No destination folder selected.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(Spacing.xs))
+        OutlinedButton(
+            onClick = onPickDestination,
+            enabled = !state.isWorking,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+        ) {
+            Text("Choose archive destination")
+        }
+        if (state.archiveDestination != null) {
+            TextButton(
+                onClick = onClearDestination,
+                enabled = !state.isWorking,
+            ) { Text("Clear destination") }
+        }
+        Spacer(Modifier.height(Spacing.xs))
+        OutlinedButton(
+            onClick = onCopySelected,
+            enabled = !state.isWorking &&
+                !state.isScanning &&
+                state.archiveDestination != null &&
+                state.selectedUris.isNotEmpty(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+        ) {
+            Text("Copy ${state.selectedUris.size} selected file(s)")
+        }
+        if (retryable > 0) {
+            Spacer(Modifier.height(Spacing.xs))
+            OutlinedButton(
+                onClick = onRetryFailed,
+                enabled = !state.isWorking &&
+                    !state.isScanning &&
+                    state.archiveDestination != null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            ) {
+                Text("Retry $retryable incomplete/failed copy/copies")
+            }
+        }
+        if (verified > 0) {
+            Spacer(Modifier.height(Spacing.xs))
+            Button(
+                onClick = onDeleteVerified,
+                enabled = !state.isWorking && !state.isScanning,
+                shape = MaterialTheme.shapes.small,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            ) {
+                Text("Delete $verified verified source(s)…")
+            }
+        }
+        state.archiveStatus?.let { status ->
+            Spacer(Modifier.height(Spacing.xs))
+            Text(
+                text = status,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        if (state.archiveItems.isNotEmpty()) {
+            Spacer(Modifier.height(Spacing.sm))
+            state.archiveItems.take(10).forEach { item ->
+                Text(
+                    text = "${item.destinationName} · ${item.state.archiveLabel()} · " +
+                        "${formatBytes(item.bytesWritten)} written",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = when (item.state) {
+                        StorageArchivePlanner.ArchiveState.VERIFIED ->
+                            MaterialTheme.colorScheme.primary
+                        StorageArchivePlanner.ArchiveState.FAILED,
+                        StorageArchivePlanner.ArchiveState.ROLLED_BACK,
+                        StorageArchivePlanner.ArchiveState.SOURCE_DELETE_FAILED,
+                        -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+                item.error?.let { error ->
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            if (state.archiveItems.size > 10) {
+                Text(
+                    "… ${state.archiveItems.size - 10} more archive item(s)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (state.archiveJournal.isNotEmpty()) {
+            Spacer(Modifier.height(Spacing.sm))
+            Text(
+                text = "Archive journal · ${state.archiveJournal.size} record(s)",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                "Source deletion is offered for the current batch; earlier records stay in the " +
+                    "journal for audit only.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            state.archiveJournal.take(3).forEach { entry ->
+                Text(
+                    "· ${entry.displayName} · ${entry.state.archiveLabel()} · ${entry.sourceUri}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            TextButton(onClick = onClearJournal, enabled = !state.archiveIsWorking) {
+                Text("Clear archive journal")
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickCleanPanel(
+    state: StorageCareUiState,
+    onPick: () -> Unit,
+    onTrash: () -> Unit,
+    onDeletePermanently: () -> Unit,
+    onClear: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            text = "Photo Picker quick clean",
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            "Uses Android's privacy-preserving photo picker. No READ_MEDIA_IMAGES or " +
+                "READ_MEDIA_VIDEO permission is requested. Android shows its own consent dialog and " +
+                "the app never deletes on its own.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(Spacing.xs))
+        OutlinedButton(
+            onClick = onPick,
+            enabled = !state.isWorking && !state.isScanning && state.quickCleanPendingUris.isEmpty(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+        ) {
+            Text("Pick media with the system picker")
+        }
+        if (state.quickCleanItems.isNotEmpty()) {
+            Spacer(Modifier.height(Spacing.sm))
+            Text(
+                "Picked media · ${state.quickCleanItems.size} item(s)",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+            )
+            state.quickCleanItems.take(10).forEach { item ->
+                val size = item.sizeBytes?.let(::formatBytes) ?: "size unknown"
+                Text(
+                    "· ${item.displayName} · $size",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (state.quickCleanItems.size > 10) {
+                Text(
+                    "… ${state.quickCleanItems.size - 10} more picked item(s)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(Spacing.xs))
+            OutlinedButton(
+                onClick = onTrash,
+                enabled = !state.isWorking && !state.isScanning && state.quickCleanPendingUris.isEmpty(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            ) {
+                Text("Move picked media to system trash")
+            }
+            Spacer(Modifier.height(Spacing.xs))
+            OutlinedButton(
+                onClick = onDeletePermanently,
+                enabled = !state.isWorking && !state.isScanning && state.quickCleanPendingUris.isEmpty(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            ) {
+                Text("Delete picked media permanently…")
+            }
+            TextButton(
+                onClick = onClear,
+                enabled = state.quickCleanPendingUris.isEmpty(),
+            ) { Text("Clear picker selection") }
+        }
+        state.quickCleanStatus?.let { status ->
+            Spacer(Modifier.height(Spacing.xs))
+            Text(
+                text = status,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+    }
+}
+
+private fun StorageArchivePlanner.ArchiveState.archiveLabel(): String = when (this) {
+    StorageArchivePlanner.ArchiveState.PLANNED -> "planned"
+    StorageArchivePlanner.ArchiveState.COPYING -> "copying"
+    StorageArchivePlanner.ArchiveState.COPIED -> "copied, not verified"
+    StorageArchivePlanner.ArchiveState.VERIFIED -> "verified"
+    StorageArchivePlanner.ArchiveState.FAILED -> "failed"
+    StorageArchivePlanner.ArchiveState.ROLLED_BACK -> "failed, partial copy removed"
+    StorageArchivePlanner.ArchiveState.CANCELLED -> "cancelled"
+    StorageArchivePlanner.ArchiveState.SOURCE_DELETED -> "source deleted"
+    StorageArchivePlanner.ArchiveState.SOURCE_DELETE_FAILED -> "source kept"
+}
+
+@Composable
+private fun ScanDiffPanel(diff: ScanDiff, inaccessible: InaccessibleDelta) {
     Column(Modifier.fillMaxWidth()) {
         Text(
             text = "Since previous scan",
@@ -2047,7 +2784,34 @@ private fun ScanDiffPanel(diff: ScanDiff) {
                 modifier = Modifier.weight(1f),
             )
         }
-        if (!diff.hasChanges) {
+        if (inaccessible.examined > 0) {
+            Spacer(Modifier.height(Spacing.sm))
+            MetricCell(
+                "Inaccessible",
+                "${inaccessible.current} · of ${inaccessible.examined} examined",
+                supporting = if (inaccessible.resolved != null && inaccessible.added > 0) {
+                    "+${inaccessible.added} newly inaccessible"
+                } else {
+                    null
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = if (inaccessible.resolved == null) {
+                    "Counts come from the last media integrity check and cover only examined items. " +
+                        "No comparable previous integrity baseline exists, so a resolved count would be " +
+                        "a guess; the count above is for this pass only."
+                } else {
+                    "Counts come from the last media integrity check and cover only examined items. " +
+                        "${inaccessible.added} item(s) were not inaccessible in the previous comparable " +
+                        "pass; ${inaccessible.resolved} previously inaccessible item(s) are no longer " +
+                        "reported among the examined items."
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (!diff.hasChanges && inaccessible.examined == 0) {
             ConsoleEmptyState(
                 title = "No changes",
                 message = "No candidate changes between these two scans.",

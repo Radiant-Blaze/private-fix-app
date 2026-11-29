@@ -30,6 +30,7 @@ import com.privatefix.app.features.media.MediaScreen
 import com.privatefix.app.features.more.MoreScreen
 import com.privatefix.app.features.network.NetworkScreen
 import com.privatefix.app.features.permissions.PermissionsScreen
+import com.privatefix.app.features.privacy.PrivacyWatchScreen
 import com.privatefix.app.features.reports.LegacyHistoryScreen
 import com.privatefix.app.features.reports.ReportDetailScreen
 import com.privatefix.app.features.reports.ReportsScreen
@@ -196,6 +197,10 @@ fun PrivateFixNavHost(
                 checks = auditUiState.checks,
                 onRefresh = auditViewModel::refresh,
             )
+        }
+
+        composable(Destination.PrivacyWatch.route) {
+            PrivacyWatchScreen()
         }
 
         composable(Destination.Security.route) {

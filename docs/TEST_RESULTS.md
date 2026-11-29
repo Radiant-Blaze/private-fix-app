@@ -1,6 +1,6 @@
 # Test Results & Evidence
 
-**Date:** 2026-11-28  
+**Date:** 2026-11-29  
 **Device:** API 37 emulator `sdk_gphone64_x86_64` (Android TV box untouched).
 
 ## Final gates
@@ -10,11 +10,11 @@
 | `:app:compileDebugKotlin` | Passed |
 | `:app:assembleDebug` | Passed |
 | `:app:assembleRelease` | Passed (R8/resource shrink, lint-vital) |
-| JVM tests (`testDebugUnitTest`) | **351 passed, 0 failed** |
-| Instrumentation (`connectedDebugAndroidTest`) | **160/162 passed**; 2 order-sensitive timeouts pass isolated |
-| `:app:lintDebug` | **0 errors**, 71 warnings, 5 hints |
-| Release APK | arm64 8,116,146 bytes; universal 24,044,132; armv7 6,354,264 |
-| SHA-256 | arm64 `b08141ec2fbda07d935c0498a94e138d8ad4d0f57b2c0871dbab0097203c2b6e` |
+| JVM tests (`testDebugUnitTest`) | **477 passed, 0 failed, 0 skipped** |
+| Instrumentation (`connectedDebugAndroidTest`) | **163 passed, 0 failed, 0 skipped** |
+| `:app:lintDebug` | **0 errors**, 78 warnings, 5 hints |
+| Release APK | arm64 4,689,333 bytes; universal 10,366,223; armv7 3,636,023 |
+| SHA-256 | arm64 `f2f0c9727dbedf4735e175879bda17ca7847fa7be33270b1ff2f58750ff9fcf0`; universal `a60746f08a73f8501fe573b7a0909e6a92ba0486f9c3683d9b2e8982417a576e` |
 
 ## What the device suite covers
 
@@ -26,6 +26,10 @@
 - Settings/Reports/History/Applications/Timeline search, filter, sort, empty states.
 - Notification channels, history, promoted/fallback layout, FGS heartbeat/stop/recovery.
 - RTL, large-font, light/dark smoke, navigation routes, migration 1→5.
+- New campaign coverage: shared-UID App Insights policy, perceptual grouping,
+  archive planning/verification, charging-habit boundaries, thermal codec,
+  app-change diff, GPS result/journal, storage shortcut, QS storage tile, and
+  power-event notification refresh.
 
 ## Performance evidence
 

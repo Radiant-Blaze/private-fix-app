@@ -25,6 +25,7 @@ class ManifestPrivacyTest {
                 "android.permission.FOREGROUND_SERVICE",
                 "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
                 "android.permission.POST_PROMOTED_NOTIFICATIONS",
+                "android.permission.PACKAGE_USAGE_STATS",
             ),
             declared,
         )
@@ -57,12 +58,14 @@ class ManifestPrivacyTest {
                 ".core.widgets.BatteryWidgetProvider",
                 ".core.widgets.StorageWidgetProvider",
                 ".core.widgets.BatteryTileService",
+                ".core.widgets.StorageTileService",
             ),
             exportedNames,
         )
         assertTrue(manifest.contains("android:allowBackup=\"false\""))
         assertTrue(manifest.contains("android:fullBackupContent=\"false\""))
         assertTrue(manifest.contains("android:permission=\"android.permission.BIND_QUICK_SETTINGS_TILE\""))
+        assertTrue(manifest.contains(".core.widgets.StorageTileService"))
     }
 }
 
