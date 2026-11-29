@@ -36,6 +36,12 @@ import com.privatefix.app.core.utils.formatPowerWatts
 import com.privatefix.app.core.session.AppVisibility
 import com.privatefix.app.core.session.ChargingSessionTracker
 import com.privatefix.app.core.session.SessionReading
+import com.privatefix.app.core.thermal.ThermalTimelineRecorder
+import com.privatefix.app.core.thermal.ThermalTimelineStore
+import com.privatefix.app.core.thermal.ThermalTransitionReading
+import com.privatefix.app.domain.batterycoach.ChargeAlertInput
+import com.privatefix.app.domain.batterycoach.ChargeAlertPolicy
+import com.privatefix.app.features.battery.BatteryCoachPreferences
 import com.privatefix.app.ui.navigation.Destination
 import com.privatefix.app.data.local.BatterySampleEntity
 import com.privatefix.app.data.models.BatteryStatus
@@ -97,6 +103,15 @@ class BatteryNotificationService : Service() {
     private val historyRepository by lazy { HistoryRepository(this) }
     private val sessionTracker by lazy { ChargingSessionTracker.get(this) }
     private val notificationCenter by lazy { NotificationCenter(this) }
+    private val coachPreferences by lazy { BatteryCoachPreferences(this) }
+    private val thermalTimelineStore by lazy { ThermalTimelineStore(this) }
+    private var thermalRecorder: ThermalTimelineRecorder? = null
+    @Volatile
+    private var chargeAlertEnabled = false
+    @Volatile
+    private var chargeAlertLatched = false
+    @Volatile
+    private var chargeAlertNotifiedSessionStartedAtMillis: Long? = null
     private val stopMonitorIntent by lazy {
         PendingIntent.getService(
             this,
@@ -137,10 +152,25 @@ class BatteryNotificationService : Service() {
     private var screenOn = true
     @Volatile
     private var foregroundStarted = false
-    private val screenReceiver = object : BroadcastReceiver() {
+    private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            screenOn = intent?.action != Intent.ACTION_SCREEN_OFF
-            if (screenOn) updateStatusNotification()
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> screenOn = false
+                Intent.ACTION_SCREEN_ON -> {
+                    screenOn = true
+                    lastNotificationSignature = null
+                    updateStatusNotification()
+                }
+                Intent.ACTION_POWER_CONNECTED,
+                Intent.ACTION_POWER_DISCONNECTED,
+                Intent.ACTION_BATTERY_CHANGED,
+                -> {
+                    // Do not wait for the one-second loop or the screen-off backoff.
+                    // A power change is exactly when the visible card is most stale.
+                    lastNotificationSignature = null
+                    updateStatusNotification()
+                }
+            }
         }
     }
 
@@ -151,16 +181,19 @@ class BatteryNotificationService : Service() {
         screenOn = runCatching {
             getSystemService(PowerManager::class.java)?.isInteractive
         }.getOrNull() ?: true
-        val screenFilter = IntentFilter().apply {
+        val statusFilter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(Intent.ACTION_BATTERY_CHANGED)
         }
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(screenReceiver, screenFilter, Context.RECEIVER_NOT_EXPORTED)
+                registerReceiver(statusReceiver, statusFilter, Context.RECEIVER_NOT_EXPORTED)
             } else {
                 @Suppress("UnspecifiedRegisterReceiverFlag")
-                registerReceiver(screenReceiver, screenFilter)
+                registerReceiver(statusReceiver, statusFilter)
             }
         }
         startForeground(ID_STATUS, buildNotification(readBattery()))
@@ -187,6 +220,29 @@ class BatteryNotificationService : Service() {
                 if (level == 0) batteryAlertLatched = false
             }
         }
+        serviceScope.launch {
+            coachPreferences.chargeAlertEnabled.collect { enabled ->
+                chargeAlertEnabled = enabled
+            }
+        }
+        serviceScope.launch {
+            coachPreferences.lastAlertedSessionStartedAtMillis.collect { sessionStartedAt ->
+                chargeAlertNotifiedSessionStartedAtMillis = sessionStartedAt
+            }
+        }
+        thermalRecorder = ThermalTimelineRecorder(
+            context = this,
+            scope = serviceScope,
+            store = thermalTimelineStore,
+            readingProvider = {
+                val readings = readBattery()
+                ThermalTransitionReading(
+                    charging = readings.isPluggedCharging(),
+                    batteryTemperatureCelsius = readings.temperatureCelsius?.toFloat(),
+                    sessionStartedAtMillis = sessionTracker.active.value?.startedAtMillis,
+                )
+            },
+        ).also { it.start() }
         updateJob = serviceScope.launch {
             while (isActive) {
                 if (foregroundRuntime.exceeded()) {
@@ -226,6 +282,7 @@ class BatteryNotificationService : Service() {
                     runCatching { settingsRepository.setMonitorHeartbeat(System.currentTimeMillis()) }
                 }
                 evaluateBatteryLevelAlert(readings)
+                evaluateChargeAlert(readings)
                 delay(60_000L)
             }
         }
@@ -295,6 +352,7 @@ class BatteryNotificationService : Service() {
     private fun stopMonitor(reason: String, notifyUser: Boolean, startId: Int? = null) {
         if (stopping) return
         stopping = true
+        thermalRecorder?.stop()
         historyJob?.cancel()
         updateJob?.cancel()
         serviceScope.launch {
@@ -310,9 +368,11 @@ class BatteryNotificationService : Service() {
 
     override fun onDestroy() {
         running = false
+        thermalRecorder?.stop()
+        thermalRecorder = null
         updateJob?.cancel()
         historyJob?.cancel()
-        runCatching { unregisterReceiver(screenReceiver) }
+        runCatching { unregisterReceiver(statusReceiver) }
         serviceScope.cancel()
         if (stopping) {
             runCatching {
@@ -350,6 +410,7 @@ class BatteryNotificationService : Service() {
         readings.current,
         readings.power,
         readings.status,
+        readings.source,
     ).joinToString("|")
 
     private fun buildNotification(readings: BatteryReadings): Notification {
@@ -493,6 +554,47 @@ class BatteryNotificationService : Service() {
             runCatching { notificationCenter.notifyBatteryLevelThreshold(percentage, level) }
         }
     }
+
+    /**
+     * Optional coach reminder. The pure policy owns the once-per-session latch and
+     * the reset on unplug; this method only feeds it live readings and persists the
+     * session marker so a monitor restart cannot duplicate the reminder.
+     */
+    private fun evaluateChargeAlert(readings: BatteryReadings) {
+        val decision = ChargeAlertPolicy.evaluate(
+            ChargeAlertInput(
+                enabled = chargeAlertEnabled,
+                thresholdPercent = ChargeAlertPolicy.DEFAULT_THRESHOLD_PERCENT,
+                charging = readings.isPluggedCharging(),
+                percentage = readings.percentage,
+                latchedSinceUnplug = chargeAlertLatched,
+                sessionStartedAtMillis = sessionTracker.active.value?.startedAtMillis,
+                notifiedSessionStartedAtMillis = chargeAlertNotifiedSessionStartedAtMillis,
+            ),
+        )
+        val previousSession = chargeAlertNotifiedSessionStartedAtMillis
+        chargeAlertLatched = decision.latchedSinceUnplug
+        chargeAlertNotifiedSessionStartedAtMillis = decision.notifiedSessionStartedAtMillis
+        if (decision.notify) {
+            readings.percentage?.let { percentage ->
+                runCatching {
+                    notificationCenter.notifyChargeCoachThresholdReached(
+                        thresholdPercent = ChargeAlertPolicy.DEFAULT_THRESHOLD_PERCENT,
+                        percentage = percentage,
+                    )
+                }
+            }
+        }
+        if (decision.notifiedSessionStartedAtMillis != previousSession) {
+            val session = decision.notifiedSessionStartedAtMillis
+            serviceScope.launch {
+                runCatching { coachPreferences.setLastAlertedSessionStartedAtMillis(session) }
+            }
+        }
+    }
+
+    private fun BatteryReadings.isPluggedCharging(): Boolean =
+        source != "No power" && status != "Discharging"
 
     private fun readBattery(): BatteryReadings {
         val bm = batteryManager

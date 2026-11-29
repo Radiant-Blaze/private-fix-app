@@ -11,10 +11,15 @@ import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.privatefix.app.core.media.MediaIntegrityProber
+import com.privatefix.app.core.media.MediaPoolItem
+import com.privatefix.app.core.media.MediaTreeWalker
+import com.privatefix.app.core.media.PerceptualHashReader
 import com.privatefix.app.core.storage.StorageScanScheduler
 import com.privatefix.app.core.utils.ExifGpsInspector
 import com.privatefix.app.data.models.CandidateReason
@@ -42,6 +47,13 @@ import com.privatefix.app.domain.StoragePreset
 import com.privatefix.app.domain.StoragePresets
 import com.privatefix.app.domain.StorageTrashPlanner
 import com.privatefix.app.domain.deletionDryRun
+import com.privatefix.app.domain.media.HashedMedia
+import com.privatefix.app.domain.media.MediaIntegrityResult
+import com.privatefix.app.domain.media.MediaIntegrityStatus
+import com.privatefix.app.domain.media.MediaIntegritySummary
+import com.privatefix.app.domain.media.MediaKinds
+import com.privatefix.app.domain.media.SimilarMediaGroup
+import com.privatefix.app.domain.media.groupSimilarMedia
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -75,6 +87,33 @@ data class VerifiedDuplicateGroup(
     val digest: String,
     val sizeBytes: Long,
     val members: List<StorageCandidate>,
+)
+
+/** One member of a visually similar group, including tree-walk items outside the candidate set. */
+data class SimilarMediaMember(
+    val uriString: String,
+    val displayName: String,
+    val relativePath: String,
+    val sizeBytes: Long,
+    val modifiedMillis: Long?,
+)
+
+/**
+ * Visually similar group. The UI must never call these "identical": only the
+ * SHA-256 exact-duplicate flow can establish byte identity.
+ */
+data class SimilarMediaGroupView(
+    val members: List<SimilarMediaMember>,
+    val maxDistance: Int,
+    val meanDistance: Double,
+)
+
+/** One item returned by the system Photo Picker; no media permission is used. */
+data class QuickCleanItem(
+    val uriString: String,
+    val displayName: String,
+    val sizeBytes: Long?,
+    val mimeType: String?,
 )
 
 data class StorageCareUiState(
@@ -123,6 +162,25 @@ data class StorageCareUiState(
     val protectionNotice: String? = null,
     val savedFilterPresets: List<StorageFilterPreset> = emptyList(),
     val duplicateGroups: List<VerifiedDuplicateGroup> = emptyList(),
+    val similarMediaGroups: List<SimilarMediaGroupView> = emptyList(),
+    val similarMediaStatus: String? = null,
+    val integrityResults: List<MediaIntegrityResult> = emptyList(),
+    val integrityStatus: String? = null,
+    /** Inaccessible items from the latest integrity pass, used by the scan-diff panel. */
+    val scanInaccessibleCount: Int = 0,
+    val scanInaccessibleNewCount: Int = 0,
+    /** Null when the previous baseline cannot be compared honestly. */
+    val scanInaccessibleResolvedCount: Int? = null,
+    val scanIntegrityExaminedCount: Int = 0,
+    val archiveDestination: Uri? = null,
+    val archiveItems: List<StorageArchivePlanner.PlannedArchive> = emptyList(),
+    val archiveStatus: String? = null,
+    val archiveIsWorking: Boolean = false,
+    val archiveJournal: List<StorageArchivePlanner.ArchiveJournalEntry> = emptyList(),
+    val quickCleanItems: List<QuickCleanItem> = emptyList(),
+    val quickCleanStatus: String? = null,
+    val quickCleanPendingUris: List<String> = emptyList(),
+    val quickCleanPendingPermanent: Boolean = false,
     val deletionResults: List<FileDeletionResult> = emptyList(),
     val deletionCancelled: Boolean = false,
     val dryRun: DeletionDryRun? = null,
@@ -143,6 +201,11 @@ class StorageCareViewModel(application: Application) : AndroidViewModel(applicat
     private val storageRepository = StorageRepository(context)
     private val settingsRepository = SettingsRepository(context)
     private val storageScanner = StorageScanner(context)
+    private val mediaTreeWalker = MediaTreeWalker(context)
+    private val perceptualHashReader = PerceptualHashReader(context)
+    private val mediaIntegrityProber = MediaIntegrityProber(context)
+    private val archiveManager = StorageArchiveManager(context)
+    private val archiveJournal = StorageArchiveJournal(context)
 
     private val _state = MutableStateFlow(
         StorageCareUiState(allFilesGranted = isAllFilesAccessGranted()),
@@ -195,6 +258,16 @@ class StorageCareViewModel(application: Application) : AndroidViewModel(applicat
     private var previousScanCandidates: List<StorageCandidate>? = null
     private var previousScanMode: StorageScanMode? = null
 
+    /**
+     * Inaccessible item ids from the last media integrity pass. It is a baseline
+     * only for the items that pass examined; the UI is told when a comparison
+     * against an earlier set would be dishonest.
+     */
+    private var previousInaccessibleUris: Set<String> = emptySet()
+
+    /** Discards a stale Photo Picker metadata query after a newer pick or clear. */
+    private var quickCleanGeneration = 0
+
     init {
         viewModelScope.launch {
             settingsRepository.storageLargeFileMb.collect { value ->
@@ -231,6 +304,15 @@ class StorageCareViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             settingsRepository.storageFilterPresets.collect { presets ->
                 _state.value = _state.value.copy(savedFilterPresets = presets)
+            }
+        }
+        // Archive history is owned by this feature so the shared settings store does
+        // not need a schema change. It is an audit trail, not proof of a copy.
+        viewModelScope.launch {
+            archiveJournal.entries.collect { entries ->
+                _state.value = _state.value.copy(
+                    archiveJournal = entries.takeLast(20).reversed(),
+                )
             }
         }
         // Settings stores a preset id; Storage Care is the consumer. The id is
@@ -314,6 +396,15 @@ class StorageCareViewModel(application: Application) : AndroidViewModel(applicat
                 candidates = filtered,
                 selectedUris = current.selectedUris.intersect(kept),
                 scanDiff = null,
+                // Media review results referred to rows that may now be hidden.
+                similarMediaGroups = emptyList(),
+                similarMediaStatus = null,
+                integrityResults = emptyList(),
+                integrityStatus = null,
+                scanInaccessibleCount = 0,
+                scanInaccessibleNewCount = 0,
+                scanInaccessibleResolvedCount = null,
+                scanIntegrityExaminedCount = 0,
             )
         } else {
             _state.value = current.copy(protectedFolders = entries)
@@ -792,6 +883,16 @@ class StorageCareViewModel(application: Application) : AndroidViewModel(applicat
             scanDiff = diff,
             duplicateGroups = if (failed) existing.duplicateGroups else emptyList(),
             duplicateCheckStatus = if (failed) existing.duplicateCheckStatus else null,
+            // A new candidate set invalidates media review results that referred to
+            // the previous set. The user can rerun either bounded check.
+            similarMediaGroups = if (failed) existing.similarMediaGroups else emptyList(),
+            similarMediaStatus = if (failed) existing.similarMediaStatus else null,
+            integrityResults = if (failed) existing.integrityResults else emptyList(),
+            integrityStatus = if (failed) existing.integrityStatus else null,
+            scanInaccessibleCount = if (failed) existing.scanInaccessibleCount else 0,
+            scanInaccessibleNewCount = if (failed) existing.scanInaccessibleNewCount else 0,
+            scanInaccessibleResolvedCount = if (failed) existing.scanInaccessibleResolvedCount else null,
+            scanIntegrityExaminedCount = if (failed) existing.scanIntegrityExaminedCount else 0,
             dryRun = if (failed) existing.dryRun else null,
             pendingFullScan = if (clearPending) false else existing.pendingFullScan,
             candidateRenderLimit = StorageCandidateWindows.initialLimit(),
@@ -2068,6 +2169,974 @@ class StorageCareViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    // ---------------------------------------------------------------------
+    // v1.3 Storage Guardian: near-duplicates, integrity, archive, quick clean
+    // ---------------------------------------------------------------------
+
+    private fun mediaPoolFromCandidates(limit: Int): List<MediaPoolItem> =
+        _state.value.candidates.asSequence()
+            .filter { MediaKinds.isMedia(it.name) }
+            .take(limit)
+            .map { candidate ->
+                MediaPoolItem(
+                    uriString = candidate.uriString,
+                    displayName = candidate.name,
+                    relativePath = candidate.relativePath,
+                    sizeBytes = candidate.sizeBytes,
+                )
+            }
+            .toList()
+
+    private fun imagePoolFromCandidates(limit: Int): List<MediaPoolItem> =
+        _state.value.candidates.asSequence()
+            .filter { it.sizeBytes > 0L }
+            .filter { MediaKinds.isProbablyDecodableImage(it.name, Build.VERSION.SDK_INT) }
+            .take(limit)
+            .map { candidate ->
+                MediaPoolItem(
+                    uriString = candidate.uriString,
+                    displayName = candidate.name,
+                    relativePath = candidate.relativePath,
+                    sizeBytes = candidate.sizeBytes,
+                )
+            }
+            .toList()
+
+    private fun similarGroupsView(
+        hashed: List<HashedMedia>,
+        membersById: Map<String, SimilarMediaMember>,
+    ): List<SimilarMediaGroupView> = groupSimilarMedia(
+        items = hashed,
+        maxDistance = SIMILARITY_HAMMING_THRESHOLD,
+    ).mapNotNull { group: SimilarMediaGroup ->
+        val members = group.ids.mapNotNull(membersById::get)
+        if (members.size < 2) {
+            null
+        } else {
+            SimilarMediaGroupView(
+                members = members,
+                maxDistance = group.maxDistance,
+                meanDistance = group.meanDistance,
+            )
+        }
+    }
+
+    /**
+     * Perceptual (dHash) review of images from the current reviewed candidate set
+     * or, when [treeWide] is true, the selected SAF tree. It never opens videos,
+     * never selects anything, and never claims byte identity: exact SHA-256 groups
+     * remain a separate flow.
+     */
+    fun scanNearDuplicates(
+        treeWide: Boolean = false,
+        onFinished: (scanned: Int, groups: Int, error: String?) -> Unit,
+    ) {
+        if (operationJob?.isActive == true) {
+            onFinished(0, 0, "Another storage operation is already running.")
+            return
+        }
+        if (_state.value.isScanning) {
+            onFinished(0, 0, "Wait for the current scan to finish before checking near-duplicates.")
+            return
+        }
+        val treeUri = _state.value.treeUri
+        if (treeWide && treeUri == null) {
+            onFinished(0, 0, "Select a folder before checking near-duplicates in it.")
+            return
+        }
+        val candidatePool = if (treeWide) {
+            emptyList()
+        } else {
+            imagePoolFromCandidates(MAX_MEDIA_INSPECTION_ITEMS)
+        }
+        if (!treeWide && candidatePool.size < 2) {
+            onFinished(0, 0, "Scan at least two images first, then run the near-duplicate check.")
+            return
+        }
+        val membersById = _state.value.candidates.associate { candidate ->
+            candidate.uriString to SimilarMediaMember(
+                uriString = candidate.uriString,
+                displayName = candidate.name,
+                relativePath = candidate.relativePath,
+                sizeBytes = candidate.sizeBytes,
+                modifiedMillis = candidate.modifiedMillis,
+            )
+        }.toMutableMap()
+        val candidateImageCount = _state.value.candidates.count {
+            it.sizeBytes > 0L &&
+                MediaKinds.isProbablyDecodableImage(it.name, Build.VERSION.SDK_INT)
+        }
+        val generation = ++operationGeneration
+        operationJob = viewModelScope.launch {
+            val hashed = mutableListOf<HashedMedia>()
+            var attempted = 0
+            var pool = candidatePool
+            var walkError: String? = null
+            _state.value = _state.value.copy(
+                isWorking = true,
+                workLabel = if (treeWide) {
+                    "Collecting images from the selected folder"
+                } else {
+                    "Computing appearance hashes for ${candidatePool.size} image(s)"
+                },
+                workCompleted = 0,
+                workTotal = candidatePool.size,
+                workChecked = 0,
+                similarMediaStatus = null,
+                similarMediaGroups = emptyList(),
+            )
+            fun publish(status: String) {
+                if (operationGeneration == generation) {
+                    _state.value = _state.value.copy(
+                        similarMediaGroups = similarGroupsView(hashed, membersById),
+                        similarMediaStatus = status,
+                    )
+                }
+            }
+            try {
+                if (treeWide) {
+                    val walked = withContext(Dispatchers.IO) {
+                        mediaTreeWalker.collect(
+                            treeUri = treeUri!!,
+                            limit = MAX_MEDIA_INSPECTION_ITEMS,
+                            exclusions = _state.value.protectedFolders,
+                            mediaFilter = { name ->
+                                MediaKinds.isProbablyDecodableImage(name, Build.VERSION.SDK_INT)
+                            },
+                        ) { folders, files ->
+                            if (operationGeneration == generation) {
+                                _state.value = _state.value.copy(
+                                    workLabel = "Collecting images from the selected folder",
+                                    workCompleted = folders,
+                                    workTotal = files,
+                                )
+                            }
+                        }
+                    }
+                    pool = walked.items.filter {
+                        it.sizeBytes > 0L &&
+                            MediaKinds.isProbablyDecodableImage(it.displayName, Build.VERSION.SDK_INT)
+                    }
+                    pool.forEach { item ->
+                        membersById.putIfAbsent(
+                            item.uriString,
+                            SimilarMediaMember(
+                                uriString = item.uriString,
+                                displayName = item.displayName,
+                                relativePath = item.relativePath,
+                                sizeBytes = item.sizeBytes,
+                                modifiedMillis = null,
+                            ),
+                        )
+                    }
+                    walkError = walked.error
+                    if (walked.truncated && walkError == null) {
+                        walkError = "The folder walk was partial (provider error or a bounded " +
+                            "media/depth/entry limit); results are not exhaustive."
+                    }
+                }
+                if (pool.size < 2) {
+                    val message = walkError
+                        ?: "Fewer than two readable image candidates were found for a near-duplicate check."
+                    _state.value = _state.value.copy(similarMediaStatus = message)
+                    onFinished(0, 0, message)
+                    return@launch
+                }
+                _state.value = _state.value.copy(
+                    workTotal = pool.size,
+                    workCompleted = 0,
+                    workLabel = "Computing appearance hashes for ${pool.size} image(s)",
+                )
+                withContext(Dispatchers.IO) {
+                    pool.forEach { item ->
+                        currentCoroutineContext().ensureActive()
+                        val hash = perceptualHashReader.hash(item)
+                        currentCoroutineContext().ensureActive()
+                        attempted++
+                        if (hash != null) {
+                            hashed += HashedMedia(item.uriString, hash, item.sizeBytes)
+                        }
+                        if (operationGeneration == generation) {
+                            _state.value = _state.value.copy(
+                                workCompleted = attempted,
+                                workChecked = hashed.size,
+                            )
+                        }
+                    }
+                }
+                currentCoroutineContext().ensureActive()
+                val groups = similarGroupsView(hashed, membersById)
+                val skipped = if (treeWide) {
+                    0
+                } else {
+                    (candidateImageCount - pool.size).coerceAtLeast(0)
+                }
+                val suffix = buildString {
+                    if (skipped > 0) {
+                        append(" $skipped image(s) beyond the ${MAX_MEDIA_INSPECTION_ITEMS}-item bound ")
+                        append("were not examined.")
+                    }
+                    if (walkError != null) {
+                        append(" ")
+                        append(walkError)
+                    }
+                }
+                publish(
+                    "Hashed ${hashed.size} of ${pool.size} image(s); ${groups.size} visually similar " +
+                        "group(s). Similar appearance is not byte identity and nothing was selected. " +
+                        "Use the SHA-256 check for exact duplicates.$suffix",
+                )
+                onFinished(
+                    hashed.size,
+                    groups.size,
+                    if (hashed.isEmpty()) "None of the selected images could be read for a perceptual hash." else null,
+                )
+            } catch (cancelled: CancellationException) {
+                val groups = similarGroupsView(hashed, membersById)
+                publish(
+                    "Cancelled after hashing ${hashed.size} of ${pool.size} image(s); " +
+                        "${groups.size} visually similar group(s) are shown for images already read. " +
+                        "Nothing was selected or deleted.",
+                )
+                onFinished(hashed.size, groups.size, "The near-duplicate check was cancelled.")
+                throw cancelled
+            } catch (failure: Exception) {
+                val groups = similarGroupsView(hashed, membersById)
+                publish(
+                    "Partial result: hashed ${hashed.size} of ${pool.size} image(s); " +
+                        "${groups.size} visually similar group(s). Nothing was selected or deleted.",
+                )
+                onFinished(
+                    hashed.size,
+                    groups.size,
+                    "The near-duplicate check stopped: ${failure.message ?: "unexpected error"}.",
+                )
+            } finally {
+                if (operationGeneration == generation) {
+                    _state.value = _state.value.copy(
+                        isWorking = false,
+                        workLabel = null,
+                        workCompleted = 0,
+                        workTotal = 0,
+                        workChecked = null,
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks zero-byte, invalid/truncated images and unreadable video metadata for
+     * the current candidate set or, when requested, all media in the selected SAF
+     * tree. The pass is bounded and cancellable and retains no decoded bitmaps.
+     */
+    fun scanMediaIntegrity(
+        treeWide: Boolean = false,
+        onFinished: (examined: Int, corrupt: Int, inaccessible: Int, error: String?) -> Unit,
+    ) {
+        if (operationJob?.isActive == true) {
+            onFinished(0, 0, 0, "Another storage operation is already running.")
+            return
+        }
+        if (_state.value.isScanning) {
+            onFinished(0, 0, 0, "Wait for the current scan to finish before checking media integrity.")
+            return
+        }
+        val treeUri = _state.value.treeUri
+        if (treeWide && treeUri == null) {
+            onFinished(0, 0, 0, "Select a folder before checking all media in it.")
+            return
+        }
+        val totalMediaInCandidates = if (treeWide) {
+            0
+        } else {
+            _state.value.candidates.count { MediaKinds.isMedia(it.name) }
+        }
+        val generation = ++operationGeneration
+        operationJob = viewModelScope.launch {
+            _state.value = _state.value.copy(
+                isWorking = true,
+                workLabel = if (treeWide) {
+                    "Inspecting media in the selected folder"
+                } else {
+                    "Inspecting media integrity in the current results"
+                },
+                workCompleted = 0,
+                workTotal = 0,
+                workChecked = 0,
+                integrityStatus = null,
+                integrityResults = emptyList(),
+            )
+            val collected = mutableListOf<MediaIntegrityResult>()
+            var poolIds: Set<String> = emptySet()
+            try {
+                val pool: List<MediaPoolItem>
+                var walkError: String? = null
+                if (treeWide) {
+                    val walked = withContext(Dispatchers.IO) {
+                        mediaTreeWalker.collect(
+                            treeUri = treeUri!!,
+                            limit = MAX_MEDIA_INSPECTION_ITEMS,
+                            exclusions = _state.value.protectedFolders,
+                        ) { folders, files ->
+                            if (operationGeneration == generation) {
+                                _state.value = _state.value.copy(
+                                    workLabel = "Inspecting media in the selected folder",
+                                    workCompleted = folders,
+                                    workTotal = files,
+                                )
+                            }
+                        }
+                    }
+                    pool = walked.items
+                    walkError = walked.error
+                    if (walked.truncated && walkError == null) {
+                        walkError = "The folder walk was partial (provider error or a bounded " +
+                            "media/depth/entry limit); results are not exhaustive."
+                    }
+                } else {
+                    pool = mediaPoolFromCandidates(MAX_MEDIA_INSPECTION_ITEMS)
+                }
+                poolIds = pool.map { it.uriString }.toSet()
+                if (pool.isEmpty()) {
+                    val message = walkError
+                        ?: "No image or video items were found to inspect. Scan the folder first."
+                    _state.value = _state.value.copy(integrityStatus = message)
+                    onFinished(0, 0, 0, message)
+                    return@launch
+                }
+                _state.value = _state.value.copy(
+                    workTotal = pool.size,
+                    workCompleted = 0,
+                    workLabel = "Inspecting ${pool.size} media item(s)",
+                )
+                val batch = withContext(Dispatchers.IO) {
+                    mediaIntegrityProber.examineBatch(
+                        items = pool,
+                        limit = MAX_MEDIA_INSPECTION_ITEMS,
+                    ) { done, total, result ->
+                        collected += result
+                        if (operationGeneration == generation) {
+                            _state.value = _state.value.copy(
+                                workCompleted = done,
+                                workTotal = total,
+                            )
+                        }
+                    }
+                }
+                if (collected.size != batch.results.size) {
+                    collected.clear()
+                    collected.addAll(batch.results)
+                }
+                currentCoroutineContext().ensureActive()
+                val boundedOut = if (treeWide) {
+                    0
+                } else {
+                    (totalMediaInCandidates - pool.size).coerceAtLeast(0)
+                }
+                val summary = MediaIntegritySummary.from(
+                    batch.results,
+                    batch.skipped + boundedOut,
+                )
+                val status = buildMediaIntegrityStatus(summary, walkError)
+                publishIntegrity(collected, poolIds, status)
+                onFinished(summary.examined, summary.corrupt, summary.inaccessible, null)
+            } catch (cancelled: CancellationException) {
+                if (operationGeneration == generation) {
+                    publishIntegrity(
+                        collected,
+                        poolIds,
+                        "Media integrity check cancelled after ${collected.size} item(s). " +
+                            "Partial results are shown; nothing was selected or deleted.",
+                    )
+                }
+                onFinished(
+                    collected.size,
+                    collected.count { it.status == MediaIntegrityStatus.CONFIRMED_CORRUPT },
+                    collected.count { it.status == MediaIntegrityStatus.INACCESSIBLE },
+                    "The media integrity check was cancelled.",
+                )
+                throw cancelled
+            } catch (failure: Exception) {
+                if (operationGeneration == generation) {
+                    publishIntegrity(
+                        collected,
+                        poolIds,
+                        "Media integrity check stopped after ${collected.size} item(s): " +
+                            "${failure.message ?: "unexpected error"}. Nothing was selected or deleted.",
+                    )
+                }
+                onFinished(
+                    collected.size,
+                    collected.count { it.status == MediaIntegrityStatus.CONFIRMED_CORRUPT },
+                    collected.count { it.status == MediaIntegrityStatus.INACCESSIBLE },
+                    "The media integrity check stopped: ${failure.message ?: "unexpected error"}.",
+                )
+            } finally {
+                if (operationGeneration == generation) {
+                    _state.value = _state.value.copy(
+                        isWorking = false,
+                        workLabel = null,
+                        workCompleted = 0,
+                        workTotal = 0,
+                        workChecked = null,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun publishIntegrity(
+        results: List<MediaIntegrityResult>,
+        examinedIds: Set<String>,
+        status: String,
+    ) {
+        val inaccessible = results
+            .filter { it.status == MediaIntegrityStatus.INACCESSIBLE }
+            .map { it.itemId }
+            .toSet()
+        val previous = previousInaccessibleUris
+        val hasBaseline = previous.isNotEmpty()
+        val comparable = hasBaseline && previous.all { it in examinedIds }
+        val resolved = if (comparable) previous.count { it !in inaccessible } else null
+        previousInaccessibleUris = inaccessible
+        _state.value = _state.value.copy(
+            integrityResults = results.toList(),
+            integrityStatus = status,
+            scanIntegrityExaminedCount = results.size,
+            scanInaccessibleCount = inaccessible.size,
+            scanInaccessibleNewCount = (inaccessible - previous).size,
+            scanInaccessibleResolvedCount = resolved,
+        )
+    }
+
+    private fun buildMediaIntegrityStatus(
+        summary: MediaIntegritySummary,
+        walkError: String?,
+    ): String = buildString {
+        append("Inspected ")
+        append(summary.examined)
+        append(" media item(s): ")
+        append(summary.verified)
+        append(" readable, ")
+        append(summary.corrupt)
+        append(" confirmed corrupt, ")
+        append(summary.inaccessible)
+        append(" inaccessible, ")
+        append(summary.unsupported)
+        append(" unsupported, ")
+        append(summary.incomplete)
+        append(" not fully checked.")
+        if (summary.skipped > 0) {
+            append(" ")
+            append(summary.skipped)
+            append(" item(s) were beyond the bounded pass and were not examined.")
+        }
+        if (walkError != null) {
+            append(" ")
+            append(walkError)
+        }
+        append(" Nothing was selected, moved, or deleted.")
+    }
+
+    fun setArchiveDestination(uri: Uri) {
+        if (_state.value.isWorking) return
+        val persisted = runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }.isSuccess
+        _state.value = _state.value.copy(
+            archiveDestination = uri,
+            archiveStatus = if (persisted) {
+                "Archive destination selected with persisted access. Copying is a separate reviewed " +
+                    "action; the source is kept."
+            } else {
+                "Archive destination selected for this session. Copying is a separate reviewed action; " +
+                    "the source is kept."
+            },
+        )
+    }
+
+    fun clearArchiveDestination() {
+        if (_state.value.isWorking) return
+        _state.value = _state.value.copy(
+            archiveDestination = null,
+            archiveStatus = "Archive destination cleared. No file was copied or deleted.",
+        )
+    }
+
+    /** Copies the current reviewed selection to the picked SAF tree. */
+    fun archiveSelected(onFinished: (copied: Int, failed: Int, error: String?) -> Unit) {
+        val selected = _state.value.candidates.filter { it.uriString in _state.value.selectedUris }
+        if (selected.isEmpty()) {
+            onFinished(0, 0, "Select the files to archive first.")
+            return
+        }
+        val sources = selected.map { candidate ->
+            StorageArchivePlanner.ArchiveSource(
+                uriString = candidate.uriString,
+                displayName = candidate.name,
+                sizeBytes = candidate.sizeBytes,
+            )
+        }
+        startArchive(sources, onFinished)
+    }
+
+    /** Retries only failed/rolled-back/cancelled copies from the last archive batch. */
+    fun retryFailedArchives(onFinished: (copied: Int, failed: Int, error: String?) -> Unit) {
+        val retryable = _state.value.archiveItems.filter {
+            it.state == StorageArchivePlanner.ArchiveState.PLANNED ||
+                it.state == StorageArchivePlanner.ArchiveState.FAILED ||
+                it.state == StorageArchivePlanner.ArchiveState.ROLLED_BACK ||
+                it.state == StorageArchivePlanner.ArchiveState.CANCELLED
+        }
+        if (retryable.isEmpty()) {
+            onFinished(0, 0, "There is no failed or incomplete archive copy to retry.")
+            return
+        }
+        startArchive(retryable.map { it.source }, onFinished)
+    }
+
+    private fun startArchive(
+        sources: List<StorageArchivePlanner.ArchiveSource>,
+        onFinished: (copied: Int, failed: Int, error: String?) -> Unit,
+    ) {
+        if (operationJob?.isActive == true) {
+            onFinished(0, 0, "Another storage operation is already running.")
+            return
+        }
+        if (_state.value.isScanning) {
+            onFinished(0, 0, "Wait for the current scan to finish before archiving files.")
+            return
+        }
+        val destination = _state.value.archiveDestination
+        if (destination == null) {
+            onFinished(0, 0, "Choose an archive destination folder first.")
+            return
+        }
+        if (sources.isEmpty()) {
+            onFinished(0, 0, "No source files were planned for archive.")
+            return
+        }
+        val generation = ++operationGeneration
+        operationJob = viewModelScope.launch {
+            _state.value = _state.value.copy(
+                isWorking = true,
+                archiveIsWorking = true,
+                workLabel = "Copying ${sources.size} file(s); each copy is verified byte-for-byte",
+                workCompleted = 0,
+                workTotal = sources.size,
+                workChecked = null,
+                archiveItems = emptyList(),
+                archiveStatus = "Copying. Sources are preserved by default.",
+            )
+            try {
+                val outcome = withContext(Dispatchers.IO) {
+                    archiveManager.archive(sources, destination) { item ->
+                        if (operationGeneration == generation) {
+                            val merged = mergeArchiveItem(_state.value.archiveItems, item)
+                            _state.value = _state.value.copy(
+                                archiveItems = merged,
+                                workCompleted = merged.count {
+                                    it.state == StorageArchivePlanner.ArchiveState.VERIFIED ||
+                                        it.state == StorageArchivePlanner.ArchiveState.FAILED ||
+                                        it.state == StorageArchivePlanner.ArchiveState.ROLLED_BACK ||
+                                        it.state == StorageArchivePlanner.ArchiveState.CANCELLED
+                                },
+                            )
+                        }
+                    }
+                }
+                currentCoroutineContext().ensureActive()
+                val rejected = outcome.plan.rejected.size
+                val status = buildArchiveStatus(outcome, rejected)
+                _state.value = _state.value.copy(
+                    archiveItems = outcome.items,
+                    archiveStatus = status,
+                )
+                onFinished(
+                    outcome.verified,
+                    outcome.failed + rejected,
+                    outcome.error,
+                )
+            } catch (cancelled: CancellationException) {
+                val items = _state.value.archiveItems
+                val verified = items.count { it.state == StorageArchivePlanner.ArchiveState.VERIFIED }
+                _state.value = _state.value.copy(
+                    archiveStatus = "Archive cancelled. $verified copy/copies remain verified; " +
+                        "unverified partial destination files are removed when the provider allows it. " +
+                        "No source was deleted.",
+                )
+                onFinished(
+                    verified,
+                    items.count { it.state != StorageArchivePlanner.ArchiveState.VERIFIED },
+                    "Archive was cancelled before every item was copied.",
+                )
+                throw cancelled
+            } catch (failure: Exception) {
+                val items = _state.value.archiveItems
+                val verified = items.count { it.state == StorageArchivePlanner.ArchiveState.VERIFIED }
+                _state.value = _state.value.copy(
+                    archiveStatus = "Archive stopped: ${failure.message ?: "unexpected error"}. " +
+                        "$verified verified copy/copies are listed; no source was deleted.",
+                )
+                onFinished(
+                    verified,
+                    items.count { it.state != StorageArchivePlanner.ArchiveState.VERIFIED },
+                    "The archive stopped: ${failure.message ?: "unexpected error"}.",
+                )
+            } finally {
+                if (operationGeneration == generation) {
+                    operationJob = null
+                    _state.value = _state.value.copy(
+                        isWorking = false,
+                        archiveIsWorking = false,
+                        workLabel = null,
+                        workCompleted = 0,
+                        workTotal = 0,
+                        workChecked = null,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun buildArchiveStatus(
+        outcome: StorageArchiveManager.ArchiveOutcome,
+        rejected: Int,
+    ): String = buildString {
+        append("Verified ")
+        append(outcome.verified)
+        append(" of ")
+        append(outcome.plan.items.size)
+        append(" planned copy/copies. ")
+        if (outcome.failed > 0) {
+            append(outcome.failed)
+            append(" failed and were rolled back where the provider allowed. ")
+        }
+        if (rejected > 0) {
+            append(rejected)
+            append(" item(s) were rejected before copying. ")
+            outcome.plan.rejected.values.firstOrNull()?.let { reason ->
+                append(reason)
+                append(" ")
+            }
+        }
+        if (outcome.error != null) {
+            append(outcome.error)
+            append(" ")
+        }
+        append("Sources are preserved unless you explicitly delete verified items.")
+    }
+
+    /**
+     * Explicit second step: deletes sources of this batch only when their
+     * destination still re-verifies by byte count and SHA-256.
+     */
+    fun deleteVerifiedArchivedSources(onFinished: (deleted: Int, failed: Int, error: String?) -> Unit) {
+        if (operationJob?.isActive == true) {
+            onFinished(0, 0, "Another storage operation is already running.")
+            return
+        }
+        if (_state.value.isScanning) {
+            onFinished(0, 0, "Wait for the current scan to finish before deleting sources.")
+            return
+        }
+        val protected = _state.value.protectedFolders
+        val verified = _state.value.archiveItems.filter { item ->
+            item.canDeleteSource() &&
+                !StorageExclusions.isProtected(item.source.uriString, "", protected)
+        }
+        if (verified.isEmpty()) {
+            onFinished(
+                0,
+                0,
+                "No verified archive copy in this batch is eligible for source deletion " +
+                    "(unverified or inside a protected folder).",
+            )
+            return
+        }
+        val generation = ++operationGeneration
+        operationJob = viewModelScope.launch {
+            _state.value = _state.value.copy(
+                isWorking = true,
+                archiveIsWorking = true,
+                workLabel = "Re-verifying destinations before deleting ${verified.size} source(s)",
+                workCompleted = 0,
+                workTotal = verified.size,
+                workChecked = null,
+            )
+            var deleted = 0
+            var failed = 0
+            var lastError: String? = null
+            try {
+                withContext(Dispatchers.IO) {
+                    verified.forEachIndexed { index, item ->
+                        currentCoroutineContext().ensureActive()
+                        val outcome = archiveManager.deleteVerifiedSource(item)
+                        if (outcome.item.state == StorageArchivePlanner.ArchiveState.SOURCE_DELETED) {
+                            deleted++
+                        } else {
+                            failed++
+                            lastError = outcome.error
+                        }
+                        if (operationGeneration == generation) {
+                            _state.value = _state.value.copy(
+                                archiveItems = mergeArchiveItem(_state.value.archiveItems, outcome.item),
+                                workCompleted = index + 1,
+                            )
+                        }
+                    }
+                }
+                currentCoroutineContext().ensureActive()
+                _state.value = _state.value.copy(
+                    archiveStatus = "Deleted $deleted verified source(s); $failed kept. " +
+                        "Destination copies were not removed.",
+                )
+                onFinished(deleted, failed, lastError)
+            } catch (cancelled: CancellationException) {
+                _state.value = _state.value.copy(
+                    archiveStatus = "Source deletion cancelled after $deleted deletion(s); $failed kept. " +
+                        "Every deletion re-verified its destination first.",
+                )
+                onFinished(deleted, failed, "Source deletion was cancelled.")
+                throw cancelled
+            } catch (failure: Exception) {
+                _state.value = _state.value.copy(
+                    archiveStatus = "Source deletion stopped after $deleted deletion(s): " +
+                        "${failure.message ?: "unexpected error"}. $failed source(s) were kept.",
+                )
+                onFinished(deleted, failed, "Source deletion stopped: ${failure.message ?: "unexpected error"}.")
+            } finally {
+                if (operationGeneration == generation) {
+                    operationJob = null
+                    _state.value = _state.value.copy(
+                        isWorking = false,
+                        archiveIsWorking = false,
+                        workLabel = null,
+                        workCompleted = 0,
+                        workTotal = 0,
+                        workChecked = null,
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearArchiveJournal(onFinished: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            runCatching { archiveJournal.clear() }
+            _state.value = _state.value.copy(archiveStatus = "Archive journal cleared. No file was changed.")
+            onFinished("Archive journal cleared. No file was changed.")
+        }
+    }
+
+    private fun mergeArchiveItem(
+        items: List<StorageArchivePlanner.PlannedArchive>,
+        item: StorageArchivePlanner.PlannedArchive,
+    ): List<StorageArchivePlanner.PlannedArchive> {
+        val index = items.indexOfFirst {
+            it.source.uriString == item.source.uriString &&
+                it.destinationName == item.destinationName
+        }
+        if (index < 0) return items + item
+        return items.toMutableList().also { it[index] = item }
+    }
+
+    /** Receives Photo Picker URIs. Nothing is selected, deleted, or moved here. */
+    fun onQuickCleanPicked(uris: List<Uri>) {
+        if (_state.value.quickCleanPendingUris.isNotEmpty()) {
+            _state.value = _state.value.copy(
+                quickCleanStatus = "A system quick-clean dialog is open. Finish or cancel it first.",
+            )
+            return
+        }
+        val distinct = uris.distinctBy { it.toString() }
+        val generation = ++quickCleanGeneration
+        if (distinct.isEmpty()) {
+            _state.value = _state.value.copy(
+                quickCleanItems = emptyList(),
+                quickCleanStatus = "No media was selected in the system picker.",
+                quickCleanPendingUris = emptyList(),
+                quickCleanPendingPermanent = false,
+            )
+            return
+        }
+        viewModelScope.launch {
+            val items = withContext(Dispatchers.IO) {
+                distinct.map { readQuickCleanItem(it) }
+            }
+            if (generation != quickCleanGeneration) return@launch
+            _state.value = _state.value.copy(
+                quickCleanItems = items,
+                quickCleanStatus = "Selected ${items.size} item(s) from the system picker. " +
+                    "Review them, then use the system consent dialog. Nothing has been changed.",
+                quickCleanPendingUris = emptyList(),
+                quickCleanPendingPermanent = false,
+            )
+        }
+    }
+
+    private fun readQuickCleanItem(uri: Uri): QuickCleanItem {
+        var displayName: String? = null
+        var sizeBytes: Long? = null
+        runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (nameIndex >= 0 && !cursor.isNull(nameIndex)) {
+                        displayName = cursor.getString(nameIndex)
+                    }
+                    if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) {
+                        val reported = cursor.getLong(sizeIndex)
+                        if (reported >= 0L) sizeBytes = reported
+                    }
+                }
+            }
+        }
+        val mimeType = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+        return QuickCleanItem(
+            uriString = uri.toString(),
+            displayName = displayName ?: uri.lastPathSegment ?: "Selected media",
+            sizeBytes = sizeBytes,
+            mimeType = mimeType,
+        )
+    }
+
+    /**
+     * Builds a MediaStore consent request for the picked media. Trash is preferred
+     * because it is reversible; permanent deletion is a separate explicit choice.
+     */
+    fun prepareQuickCleanDelete(
+        permanent: Boolean = false,
+        onReady: (IntentSender?, Int, String?) -> Unit,
+    ) {
+        if (_state.value.isScanning) {
+            onReady(null, 0, "Wait for the current scan to finish before changing picked media.")
+            return
+        }
+        val items = _state.value.quickCleanItems
+        if (_state.value.quickCleanPendingUris.isNotEmpty()) {
+            onReady(null, 0, "A system quick-clean dialog is already open. Finish or cancel it first.")
+            return
+        }
+        if (items.isEmpty()) {
+            onReady(null, 0, "Pick media with the system picker first.")
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            onReady(
+                null,
+                0,
+                "Android's MediaStore consent dialog needs Android 11 or newer. No file was changed.",
+            )
+            return
+        }
+        val uris = items.mapNotNull { runCatching { it.uriString.toUri() }.getOrNull() }
+        if (uris.isEmpty()) {
+            onReady(null, 0, "The picked media could not be represented as content URIs.")
+            return
+        }
+        val sender = try {
+            if (permanent) {
+                MediaStore.createDeleteRequest(context.contentResolver, uris).intentSender
+            } else {
+                MediaStore.createTrashRequest(context.contentResolver, uris, true).intentSender
+            }
+        } catch (security: SecurityException) {
+            onReady(
+                null,
+                0,
+                "Android denied the ${if (permanent) "delete" else "trash"} request " +
+                    "(${security.message ?: "permission"}). No file was changed.",
+            )
+            return
+        } catch (invalid: IllegalArgumentException) {
+            onReady(
+                null,
+                0,
+                "Android rejected the picked media as unsupported for a " +
+                    "${if (permanent) "delete" else "trash"} request (${invalid.message ?: "invalid URI"}). " +
+                    "Some Photo Picker items need to be removed in the system Photos app. No file was changed.",
+            )
+            return
+        } catch (failure: Exception) {
+            onReady(
+                null,
+                0,
+                "Android could not prepare the quick-clean request: " +
+                    "${failure.message ?: "unexpected error"}. No file was changed.",
+            )
+            return
+        }
+        _state.value = _state.value.copy(
+            quickCleanPendingUris = uris.map(Uri::toString),
+            quickCleanPendingPermanent = permanent,
+            quickCleanStatus = if (permanent) {
+                "Permanent deletion confirmation is open. Android requires your consent; " +
+                    "this cannot be undone."
+            } else {
+                "System trash confirmation is open. Android requires your consent."
+            },
+        )
+        onReady(sender, uris.size, null)
+    }
+
+    /**
+     * Called only with the system dialog result. Acceptance is not treated as a
+     * verified deletion: the app has no media permission and says so.
+     */
+    fun onQuickCleanCompleted(
+        accepted: Boolean,
+        onFinished: (String) -> Unit = {},
+    ) {
+        val pending = _state.value.quickCleanPendingUris
+        val permanent = _state.value.quickCleanPendingPermanent
+        val message = when {
+            pending.isEmpty() ->
+                "Android returned a quick-clean result, but the staged request state was lost " +
+                    "(for example after a process restart). No success is claimed; check the system " +
+                    "Photos app and re-pick items if needed."
+            accepted ->
+                "Android accepted the ${if (permanent) "permanent deletion" else "system trash"} request " +
+                    "for ${pending.size} item(s). The app cannot verify the final state without media " +
+                    "permissions; check the system Photos app. No other file was touched."
+            else ->
+                "Quick clean was cancelled or denied by Android. No file was changed."
+        }
+        _state.value = _state.value.copy(
+            quickCleanPendingUris = emptyList(),
+            quickCleanPendingPermanent = false,
+            quickCleanStatus = message,
+        )
+        onFinished(message)
+    }
+
+    fun clearQuickClean() {
+        if (_state.value.quickCleanPendingUris.isNotEmpty()) {
+            _state.value = _state.value.copy(
+                quickCleanStatus = "A system quick-clean dialog is open. Finish or cancel it first.",
+            )
+            return
+        }
+        quickCleanGeneration++
+        _state.value = _state.value.copy(
+            quickCleanItems = emptyList(),
+            quickCleanPendingUris = emptyList(),
+            quickCleanPendingPermanent = false,
+            quickCleanStatus = "Picker selection cleared. No file was changed.",
+        )
+    }
+
     /**
      * Hashes only selected files whose sizes collide. Files with unique sizes are
      * never opened. Exact duplicate groups are reported with progress and cancel;
@@ -2690,6 +3759,10 @@ class StorageCareViewModel(application: Application) : AndroidViewModel(applicat
         const val MAX_FILES = 20_000
         const val MAX_VISITED = 40_000
         const val PROGRESS_ENTRY_INTERVAL = 250
+        /** One bounded media pass; the UI always reports what was skipped. */
+        const val MAX_MEDIA_INSPECTION_ITEMS = 200
+        /** dHash Hamming distance kept deliberately tight; SIMILAR is never "identical". */
+        const val SIMILARITY_HAMMING_THRESHOLD = 10
         const val LARGE_FILE_BYTES = 100L * 1024L * 1024L
         const val TRASH_GRACE_MS = 2L * 60L * 1000L
         const val TRASH_RECHECK_DELAY_MS = 4_000L

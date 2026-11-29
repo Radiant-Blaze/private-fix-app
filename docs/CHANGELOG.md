@@ -1,5 +1,59 @@
 # Changelog
 
+## 2026-11-29 — v1.6.0 Platform Polish
+
+- Added a Storage Scan Quick Settings tile that only opens Storage Care; it never starts a scan.
+- Added a Storage Scan launcher shortcut with route validation.
+- Final version metadata: 1.6.0 / versionCode 10.
+- Added manifest locale configuration for English; full translation is not claimed.
+- Battery monitor now refreshes on `ACTION_POWER_CONNECTED`, `ACTION_POWER_DISCONNECTED`
+  and `ACTION_BATTERY_CHANGED` immediately instead of waiting for the polling loop.
+  The source is included in the notification signature.
+- Documented Realme/ColorOS App Quick Freeze: the app can refresh on power broadcasts,
+  but Android exposes no API to override an OEM package disable.
+
+## 2026-11-29 — v1.5.0 Privacy Watch
+
+- Added local app-change review for version, installer, signing SHA-256, sensitive
+  permissions and special access. Signer/installer changes are review signals, not
+  malware claims; missing metadata is not a change.
+- Added a bounded SAF EXIF GPS audit. GPS stripping writes a verified copy, keeps
+  the source by default, and offers replacement/deletion only after re-reading the
+  output. A rollback journal records copies.
+- Added a maintenance digest derived from existing reports and app changes; no new
+  collection engine or network path.
+- Persistence uses feature-owned DataStore; no Room migration was required.
+
+## 2026-11-29 — v1.4.0 Battery & Thermal Coach
+
+- Added charging-habit analysis from saved samples/sessions: time above 80/90%,
+  at 100%, overnight charging, hot charging, cycles/week and deep discharges.
+  Missing data remains missing; thresholds and method are disclosed.
+- Added an optional once-per-session 80% reminder through the existing foreground
+  monitor. It respects Battery alerts channels and quiet hours and never limits charge.
+- Added a monitor-only thermal timeline (API 29+) with charging, temperature and
+  session context. Correlation is labelled as correlation, not causation.
+
+## 2026-11-29 — v1.3.0 Storage Guardian
+
+- Added perceptual-hash near-duplicate review distinct from exact SHA-256 duplicates;
+  no automatic selection.
+- Added corrupt-media checks (zero-byte, invalid/truncated images, unreadable video
+  metadata) with explicit inaccessible/unsupported/incomplete states.
+- Added SAF archive to SD/user folder using COPY → VERIFY → optional explicit source
+  deletion, with journal, duplicate-name handling, cancellation and rollback.
+- Added Photo Picker quick clean using system-mediated MediaStore delete/trash consent.
+- Added new-since-last-scan deltas; no broad media read permission was added.
+
+## 2026-11-29 — v1.2.0 App Insights
+
+- Added optional Usage Access (`PACKAGE_USAGE_STATS`) for launcher-visible apps only.
+- Added per-app storage/cache, Wi-Fi/mobile counters, last used, foreground time and
+  standby bucket. Shared UIDs are aggregated and labelled; missing values stay null.
+- Added unused 30/60/90-day filters, sorting and read-only app actions.
+- Updated Network to show per-app traffic only after opt-in and Usage Access, and
+  corrected diagnostics copy. No cache clearing or automatic uninstall.
+
 ## 2026-11-28 — Batch 9: task-first UX, chart accessibility, Macrobenchmark
 
 - Home is cleanup-first with one `Find removable files` action; diagnostics/reports live in More.

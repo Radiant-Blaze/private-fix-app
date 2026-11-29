@@ -21,19 +21,36 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.privatefix.app.core.utils.formatBytes
+import com.privatefix.app.data.models.AppNetworkUsageEntry
+import com.privatefix.app.data.models.AppNetworkUsageReport
 import com.privatefix.app.data.models.DiagnosticStatus
 import com.privatefix.app.data.models.NetworkSnapshot
+import com.privatefix.app.data.models.ResourceDataState
 import com.privatefix.app.domain.diagnostics.CheckCategory
 import com.privatefix.app.domain.diagnostics.CheckStatus
 import com.privatefix.app.domain.diagnostics.DiagnosticCheck
 import com.privatefix.app.ui.checkStatusColor
+import com.privatefix.app.ui.components.ActionButton
+import com.privatefix.app.ui.components.ActionButtonStyle
 import com.privatefix.app.ui.components.CompactStatus
 import com.privatefix.app.ui.components.ConsoleDivider
+import com.privatefix.app.ui.components.ConsoleEmptyState
+import com.privatefix.app.ui.components.ConsoleErrorState
+import com.privatefix.app.ui.components.ConsoleLoadingState
 import com.privatefix.app.ui.components.ConsolePanel
 import com.privatefix.app.ui.components.DetailRow
 import com.privatefix.app.ui.components.MetricCell
@@ -54,6 +71,19 @@ fun NetworkScreen(
     val networkChecks = checks.filter { it.category == CheckCategory.NETWORK }
     val status = networkStatus(network, networkChecks)
     val accent = statusIndicatorColor(status)
+
+    val usageViewModel: NetworkUsageViewModel = viewModel()
+    val usageState by usageViewModel.state.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                usageViewModel.onResumed()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -130,10 +160,20 @@ fun NetworkScreen(
                     ConsoleDivider()
                     DetailRow(label = "HTTP proxy", value = network.proxy ?: "Not reported")
                     NoteText(
-                        "Wi-Fi SSID (needs location permission) and per-app traffic (needs usage access or VPN) are not collected.",
+                        "Wi-Fi SSID needs location permission and is not read. Per-app traffic " +
+                            "comes from NetworkStatsManager only when App Insights is enabled " +
+                            "and Usage Access is granted; there is no packet capture or VPN.",
                     )
                 }
             }
+        }
+
+        item {
+            PerAppTrafficPanel(
+                state = usageState,
+                onRefresh = usageViewModel::refresh,
+                onOpenUsageAccessSettings = usageViewModel::openUsageAccessSettings,
+            )
         }
 
         if (networkChecks.isNotEmpty()) {
@@ -350,6 +390,195 @@ private fun NetworkEvidenceRow(check: DiagnosticCheck) {
         }
     }
 }
+
+@Composable
+private fun PerAppTrafficPanel(
+    state: NetworkUsageUiState,
+    onRefresh: () -> Unit,
+    onOpenUsageAccessSettings: () -> Boolean,
+) {
+    ConsolePanel {
+        PanelHeader(
+            kicker = "NETWORK STATS · APP INSIGHTS",
+            title = "Per-app traffic",
+            trailing = {
+                Text(
+                    text = when {
+                        !state.enabled -> "OFF"
+                        !state.usageAccessGranted -> "NO ACCESS"
+                        else -> "${state.report?.windowDays ?: NetworkUsageViewModel.NETWORK_WINDOW_DAYS} d"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+        )
+        Spacer(Modifier.height(Spacing.sm))
+
+        when {
+            !state.enabled -> {
+                NoteText(
+                    "Per-app traffic is off. It belongs to App Insights and starts only when " +
+                        "you enable App Insights in Applications and grant Usage Access. The " +
+                        "connectivity panels above do not need it.",
+                )
+            }
+
+            !state.usageAccessGranted -> {
+                ConsoleEmptyState(
+                    title = "Usage Access not granted",
+                    message = "Network statistics for other apps need the optional Usage " +
+                        "Access special access. Nothing is read until the system grant exists.",
+                    actionLabel = "Open Usage Access settings",
+                    onAction = { onOpenUsageAccessSettings() },
+                )
+            }
+
+            state.loading -> ConsoleLoadingState("Reading per-app network counters…")
+
+            state.error != null -> ConsoleErrorState(
+                message = state.error ?: "Per-app traffic could not be read.",
+                onRetry = onRefresh,
+            )
+
+            state.report != null -> {
+                val report = state.report
+                if (report != null) {
+                    PerAppTrafficReport(report = report, onRefresh = onRefresh)
+                }
+            }
+
+            else -> {
+                NoteText("No per-app traffic read has completed yet.")
+                Spacer(Modifier.height(Spacing.sm))
+                ActionButton(label = "Read per-app traffic", onClick = onRefresh)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PerAppTrafficReport(report: AppNetworkUsageReport, onRefresh: () -> Unit) {
+    val entries = report.entries
+    val wifiKnown = entries.count { it.wifiBytes != null }
+    val mobileKnown = entries.count { it.mobileBytes != null }
+    val wifiTotal = entries.sumOf { it.wifiBytes ?: 0L }
+    val mobileTotal = entries.sumOf { it.mobileBytes ?: 0L }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        MetricCell(
+            label = "Wi-Fi",
+            value = if (wifiKnown == 0) "Not available" else formatBytes(wifiTotal),
+            supporting = "$wifiKnown UIDs known",
+            modifier = Modifier.weight(1f),
+        )
+        MetricCell(
+            label = "Mobile",
+            value = if (mobileKnown == 0) "Not available" else formatBytes(mobileTotal),
+            supporting = "$mobileKnown UIDs known",
+            modifier = Modifier.weight(1f),
+        )
+    }
+    Spacer(Modifier.height(Spacing.sm))
+
+    val withTraffic = entries
+        .filter { (it.wifiBytes ?: 0L) > 0L || (it.mobileBytes ?: 0L) > 0L }
+        .sortedWith(
+            compareByDescending<AppNetworkUsageEntry> {
+                (it.wifiBytes ?: 0L) + (it.mobileBytes ?: 0L)
+            }.thenBy { it.label.lowercase() },
+        )
+
+    if (withTraffic.isEmpty()) {
+        ConsoleEmptyState(
+            title = "No traffic recorded",
+            message = "The platform reported no per-app buckets for the last " +
+                "${report.windowDays} days. Zero here means the counters were read and " +
+                "empty; unavailable counters are shown separately.",
+        )
+    } else {
+        withTraffic.take(TOP_TRAFFIC_ROWS).forEach { entry ->
+            PerAppTrafficRow(entry = entry)
+            ConsoleDivider()
+        }
+        if (withTraffic.size > TOP_TRAFFIC_ROWS) {
+            NoteText(
+                "Showing the top $TOP_TRAFFIC_ROWS of ${withTraffic.size} UIDs with traffic.",
+            )
+        }
+    }
+
+    if (report.warnings.isNotEmpty()) {
+        NoteText(report.warnings.take(3).joinToString(" "))
+    }
+    Spacer(Modifier.height(Spacing.sm))
+    ActionButton(label = "Refresh per-app traffic", onClick = onRefresh)
+    NoteText(
+        "Counters are NetworkStatsManager buckets for the Linux UID, so packages that " +
+            "share a UID are merged. Missing Wi-Fi or mobile counters are never shown as " +
+            "zero. No packet capture, VPN permission or INTERNET permission is used.",
+    )
+}
+
+@Composable
+private fun PerAppTrafficRow(entry: AppNetworkUsageEntry) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            Text(
+                text = entry.label,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(Spacing.sm))
+            Text(
+                text = entry.totalBytes?.let(::formatBytes) ?: "—",
+                style = MaterialTheme.typography.titleSmall,
+            )
+        }
+        Text(
+            text = if (entry.isSharedUid) {
+                "UID ${entry.uid} · ${entry.packageNames.size} shared packages"
+            } else {
+                entry.primaryPackageName
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = "Wi-Fi ${networkByteLabel(entry.wifiBytes)} · " +
+                "Mobile ${networkByteLabel(entry.mobileBytes)}",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        val stateNote = when (entry.state) {
+            ResourceDataState.AVAILABLE -> null
+            ResourceDataState.PARTIAL -> "Only one transport was available."
+            ResourceDataState.PERMISSION_REQUIRED -> "Usage Access is required."
+            ResourceDataState.NOT_SUPPORTED -> "Not supported on this Android version."
+            ResourceDataState.ERROR -> "Network counters could not be read."
+        }
+        (entry.note ?: stateNote)?.let { note ->
+            Text(
+                text = note,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private fun networkByteLabel(bytes: Long?): String =
+    bytes?.let(::formatBytes) ?: "not available"
+
+private const val TOP_TRAFFIC_ROWS = 8
 
 private fun Boolean?.yesNo(): String = when (this) {
     true -> "Yes"

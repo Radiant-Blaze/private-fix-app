@@ -54,6 +54,7 @@ class TileServiceTest {
                 setPersistentBatteryNotificationEnabled(false)
             }
         }
+        shell("input keyevent KEYCODE_WAKEUP")
         shell("wm dismiss-keyguard")
         shell("cmd statusbar collapse")
         removeTile()

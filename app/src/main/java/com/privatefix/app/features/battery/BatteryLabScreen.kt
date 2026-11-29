@@ -336,6 +336,13 @@ fun BatteryLabScreen(
             )
         }
         item { BatteryInsightsCard(insights) }
+        item {
+            BatteryCoachSection(
+                samples = storedSamples,
+                sessions = sessions,
+                thermalStatus = uiState.thermal,
+            )
+        }
         item { LiveSignalsCard(specs = liveChartSpecs) }
     }
     val actionRow: @Composable () -> Unit = {

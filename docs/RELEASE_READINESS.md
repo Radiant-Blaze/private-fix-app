@@ -1,16 +1,16 @@
 # Release Readiness
 
-**Status (2026-11-28): NOT READY.** Code, build, JVM, device, and lint gates pass on the API 37 emulator. Physical-device and manual system-dialog/TalkBack gates remain.
+**Status (2026-11-29): READY WITH WARNINGS.** Code, build, JVM, emulator instrumentation, lint, and release gates pass. Physical RMX3511 and manual TalkBack/system-dialog gates remain.
 
 ## Artifact
 
 | Field | Value |
 |---|---|
-| Version | 1.1.0 (5) |
+| Version | 1.6.0 (10) |
 | SDK | minSdk 26 / targetSdk 36 / compileSdk 37 |
-| APK | `dist/PrivateFixApp-1.1.0-arm64-release.apk` (primary); `-universal-` fallback |
-| Size | arm64 8,116,146 bytes; universal 24,044,132; armv7 6,354,264 |
-| SHA-256 | arm64 `b08141ec2fbda07d935c0498a94e138d8ad4d0f57b2c0871dbab0097203c2b6e`; universal `b17b0faf35e4e293c4056727deb632ae178608d707c6e6f70ffdd1e384883198` |
+| APK | `dist/v1.6.0/PrivateFixApp-1.6.0-arm64-release.apk` (primary); `-universal-` fallback |
+| Size | arm64 4,689,333 bytes; universal 10,366,223; armv7 3,636,023 |
+| SHA-256 | arm64 `f2f0c9727dbedf4735e175879bda17ca7847fa7be33270b1ff2f58750ff9fcf0`; universal `a60746f08a73f8501fe573b7a0909e6a92ba0486f9c3683d9b2e8982417a576e` |
 | Signing | Release keystore configured via private `keystore.properties` |
 | Build | R8 + resource shrink + lint-vital passed |
 
@@ -18,16 +18,17 @@
 
 | Gate | Result |
 |---|---|
-| JVM | 315 passed, 0 failed |
-| Instrumentation | 142 passed, 0 failed (API 37 emulator) |
-| Lint | 0 errors, 71 warnings, 5 hints |
+| JVM | 477 passed, 0 failed |
+| Instrumentation | 163 passed, 0 failed (API 37 emulator) |
+| Lint | 0 errors, 78 warnings, 5 hints |
 | Debug/release assemble | Passed |
 | Device isolation | Debug uses `.qa`; release install/data preserved |
 | Android TV box | App and QA packages removed; not used for testing |
 
 ## Backlog disposition
 
-98 COMPLETE · 8 PARTIAL · 2 BLOCKED of 108 retained.
+The original 108-row ledger is preserved. Campaign features are tracked in
+`docs/CAMPAIGN_V1_6_REPORT.md`; physical/manual gates remain.
 
 ## Remaining release blockers
 
@@ -37,8 +38,9 @@
 - API/OEM matrix beyond API 37 emulator; promoted-ongoing chip evidence on API 36.1.
 - Large-library Storage evidence (97).
 - Dependency scanner and specialUse timeout remain blocked.
-- Full-suite order-sensitive notification/threshold tests; isolation passes.
 
 ## Decision
 
-Do not publish as final until the physical/manual gates are completed. The current APK is suitable for local testing.
+Ready for user review with warnings. Do not publish to a store or present physical
+RMX3511 behavior as verified until those gates are completed. The APK is signed and
+ready for local installation.

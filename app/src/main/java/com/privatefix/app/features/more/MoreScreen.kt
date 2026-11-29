@@ -87,6 +87,7 @@ private val toolGroups = listOf(
             Destination.Applications,
             Destination.Network,
             Destination.Security,
+            Destination.PrivacyWatch,
             Destination.Sensors,
             Destination.MediaProvider,
         ),
@@ -111,6 +112,7 @@ private fun Destination.description(): String = when (this) {
     Destination.Applications -> "Installed apps, versions, installers and permissions."
     Destination.Network -> "Connectivity, transports, DNS, private DNS and proxy."
     Destination.Security -> "Configuration and privacy review with guided settings."
+    Destination.PrivacyWatch -> "App-change review, GPS metadata audit and a local maintenance digest."
     Destination.Sensors -> "Sensor metadata and availability."
     Destination.MediaProvider -> "MediaStore provider facts, scanning state and ADB hints."
     Destination.Reports -> "Local audit reports plus TXT and JSON export."

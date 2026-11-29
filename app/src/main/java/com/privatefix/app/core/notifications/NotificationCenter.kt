@@ -196,6 +196,26 @@ class NotificationCenter(context: Context) {
         )
     }
 
+    /**
+     * Optional Battery Coach reminder that a charge passed the 80% mark. The
+     * foreground monitor owns the once-per-session latch; this method only
+     * delivers, so the existing Battery alerts toggle and quiet hours still win.
+     */
+    fun notifyChargeCoachThresholdReached(thresholdPercent: Int, percentage: Int) {
+        if (NotificationQuietHoursPolicy.suppressRoutineAlerts(QuietHoursException.BATTERY_ALERTS)) {
+            return
+        }
+        post(
+            id = ID_CHARGE_COACH,
+            kind = NotificationChannelKind.BATTERY_ALERTS,
+            channelId = CHANNEL_CHARGE_COACH,
+            title = "Charging reminder",
+            text = "Battery is $percentage% while charging (your ${thresholdPercent}% reminder). " +
+                "You can unplug when convenient; nothing is changed automatically.",
+            destination = Destination.BatteryLab.route,
+        )
+    }
+
     fun notifyMonitorStopped() {
         if (NotificationQuietHoursPolicy.suppressRoutineAlerts(QuietHoursException.MONITOR)) return
         post(
@@ -284,6 +304,17 @@ class NotificationCenter(context: Context) {
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
                 description = "Low-battery and charging-complete alerts. No network content."
+                setShowBadge(false)
+            },
+        )
+        system.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_CHARGE_COACH,
+                "Battery coach reminders",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = "Optional once-per-session reminder when a charge passes 80%. " +
+                    "No charge limit is applied and no content leaves the device."
                 setShowBadge(false)
             },
         )
@@ -409,6 +440,7 @@ class NotificationCenter(context: Context) {
         private const val CHANNEL_MONTHLY_BATTERY = "phone_monitor_monthly_battery"
         private const val CHANNEL_BATTERY_ALERTS = "phone_monitor_battery_alerts"
         private const val CHANNEL_STORAGE_SCAN = "phone_monitor_storage_scan"
+        private const val CHANNEL_CHARGE_COACH = "phone_monitor_charge_coach"
         private const val ID_AUDIT = 1001
         private const val ID_CHARGING = 1002
         private const val ID_TEMPERATURE = 1003
@@ -420,6 +452,7 @@ class NotificationCenter(context: Context) {
         private const val ID_TEST = 1009
         private const val ID_BATTERY_LEVEL_ALERT = 1010
         private const val ID_STORAGE_SCAN = 1011
+        private const val ID_CHARGE_COACH = 1012
     }
 }
 

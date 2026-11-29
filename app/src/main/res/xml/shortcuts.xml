@@ -39,4 +39,17 @@
             <extra android:name="shortcut_destination" android:value="reports" />
         </intent>
     </shortcut>
+    <shortcut
+        android:shortcutId="storage_scan"
+        android:enabled="true"
+        android:icon="@drawable/ic_notification"
+        android:shortcutShortLabel="@string/shortcut_storage_short"
+        android:shortcutLongLabel="@string/shortcut_storage_long">
+        <intent
+            android:action="com.privatefix.app.SHORTCUT"
+            android:targetPackage="com.privatefix.app"
+            android:targetClass="com.privatefix.app.MainActivity">
+            <extra android:name="shortcut_destination" android:value="storage_care" />
+        </intent>
+    </shortcut>
 </shortcuts>

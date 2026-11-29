@@ -24,6 +24,7 @@ class DestinationIconTest {
         "applications" to "Applications",
         "network" to "Network",
         "security" to "Security",
+        "privacy_watch" to "Privacy Watch",
         "sensors" to "Sensors",
         "media" to "MediaProvider",
         "reports" to "Reports",
