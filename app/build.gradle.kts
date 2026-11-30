@@ -111,11 +111,11 @@ configurations.matching { it.name.contains("AndroidTest") }.configureEach {
     // the matching serialization runtime so migration schema parsing does not
     // throw AbstractMethodError on API 37.
     resolutionStrategy.force(
-        "org.jetbrains.kotlinx:kotlinx-serialization-core:1.8.1",
-        "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.8.1",
-        "org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1",
-        "org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.8.1",
-        "org.jetbrains.kotlinx:kotlinx-serialization-bom:1.8.1",
+        "org.jetbrains.kotlinx:kotlinx-serialization-core:1.13.0",
+        "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.13.0",
+        "org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0",
+        "org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.13.0",
+        "org.jetbrains.kotlinx:kotlinx-serialization-bom:1.13.0",
     )
 }
 
