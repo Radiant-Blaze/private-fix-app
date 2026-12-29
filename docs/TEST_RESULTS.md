@@ -1,6 +1,6 @@
 # Test Results & Evidence
 
-**Date:** 2026-11-29  
+**Date:** 2026-12-29
 **Device:** API 37 emulator `sdk_gphone64_x86_64` (Android TV box untouched).
 
 ## Final gates
@@ -10,11 +10,11 @@
 | `:app:compileDebugKotlin` | Passed |
 | `:app:assembleDebug` | Passed |
 | `:app:assembleRelease` | Passed (R8/resource shrink, lint-vital) |
-| JVM tests (`testDebugUnitTest`) | **477 passed, 0 failed, 0 skipped** |
-| Instrumentation (`connectedDebugAndroidTest`) | **163 passed, 0 failed, 0 skipped** |
-| `:app:lintDebug` | **0 errors**, 78 warnings, 5 hints |
-| Release APK | arm64 4,689,333 bytes; universal 10,366,223; armv7 3,636,023 |
-| SHA-256 | arm64 `f2f0c9727dbedf4735e175879bda17ca7847fa7be33270b1ff2f58750ff9fcf0`; universal `a60746f08a73f8501fe573b7a0909e6a92ba0486f9c3683d9b2e8982417a576e` |
+| JVM tests (`testDebugUnitTest`) | **480 passed, 0 failed, 0 skipped** |
+| Instrumentation (`connectedDebugAndroidTest`) | Last full run: **163 passed, 0 failed, 0 skipped** (v1.6.0); v1.7.0 not rerun |
+| `:app:lintDebug` | **0 errors** (87 warnings/hints) |
+| Release APK | arm64 4,689,465 bytes; universal 10,366,355; armv7 3,636,155 |
+| SHA-256 | arm64 `417f08189f09b9f2707c8cad00c776a5a32b4fbad89ba5c26ce59a5b08bcdb7a`; universal `162ff16281ec43ea4378ee1d1940d2dd0a79965203cea8bcc1c20dbf785e2ff0` |
 
 ## What the device suite covers
 

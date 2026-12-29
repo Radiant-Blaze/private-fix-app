@@ -28,7 +28,7 @@ default, deletions require explicit review, and scheduled scans only notify —
 they never delete.
 
 - **Package:** `com.privatefix.app`
-- **Version:** 1.6.0 (versionCode 10)
+- **Version:** 1.7.0 (versionCode 11)
 - **SDKs:** minSdk 26 / targetSdk 36 / compileSdk 37
 
 ## Features
