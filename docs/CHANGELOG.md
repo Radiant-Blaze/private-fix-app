@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-29 — v1.7.0 Auto-start monitor on reboot
+
+- Added `MonitorBootReceiver` (`RECEIVE_BOOT_COMPLETED`) to restart the optional
+  foreground battery monitor after device reboot, quickshot, or app update.
+- Restart is gated by the persisted monitor setting and notification permission, so
+  an explicitly stopped monitor stays stopped across restarts.
+- Added `MonitorBootPolicy` with JVM coverage and updated manifest least-privilege
+  tests.
+- Version metadata: 1.7.0 / versionCode 11.
+
 ## 2026-11-29 — v1.6.0 Platform Polish
 
 - Added a Storage Scan Quick Settings tile that only opens Storage Care; it never starts a scan.

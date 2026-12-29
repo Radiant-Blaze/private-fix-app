@@ -21,6 +21,7 @@ class ManifestPrivacyTest {
             setOf(
                 "android.permission.ACCESS_NETWORK_STATE",
                 "android.permission.POST_NOTIFICATIONS",
+                "android.permission.RECEIVE_BOOT_COMPLETED",
                 "android.permission.MANAGE_EXTERNAL_STORAGE",
                 "android.permission.FOREGROUND_SERVICE",
                 "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
@@ -46,7 +47,7 @@ class ManifestPrivacyTest {
 
 
     @Test
-    fun exportedComponentsAreLimitedToLauncherWidgetsAndQuickSettingsTile() {
+    fun exportedComponentsAreLimitedToLauncherWidgetsQuickSettingsTileAndBootReceiver() {
         val exportedTags = Regex("""<(activity|service|receiver)\b[^>]*>""").findAll(manifest)
         val exportedNames = exportedTags
             .filter { "android:exported=\"true\"" in it.value }
@@ -59,9 +60,12 @@ class ManifestPrivacyTest {
                 ".core.widgets.StorageWidgetProvider",
                 ".core.widgets.BatteryTileService",
                 ".core.widgets.StorageTileService",
+                ".core.notifications.MonitorBootReceiver",
             ),
             exportedNames,
         )
+        assertTrue(manifest.contains("android.intent.action.BOOT_COMPLETED"))
+        assertTrue(manifest.contains("android.intent.action.MY_PACKAGE_REPLACED"))
         assertTrue(manifest.contains("android:allowBackup=\"false\""))
         assertTrue(manifest.contains("android:fullBackupContent=\"false\""))
         assertTrue(manifest.contains("android:permission=\"android.permission.BIND_QUICK_SETTINGS_TILE\""))

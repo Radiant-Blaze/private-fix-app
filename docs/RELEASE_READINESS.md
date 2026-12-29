@@ -1,16 +1,16 @@
 # Release Readiness
 
-**Status (2026-11-29): READY WITH WARNINGS.** Code, build, JVM, emulator instrumentation, lint, and release gates pass. Physical RMX3511 and manual TalkBack/system-dialog gates remain.
+**Status (2026-12-29): READY WITH WARNINGS.** Code, build, JVM, and release gates pass. Physical RMX3511, emulator instrumentation rerun, and manual TalkBack/system-dialog gates remain.
 
 ## Artifact
 
 | Field | Value |
 |---|---|
-| Version | 1.6.0 (10) |
+| Version | 1.7.0 (11) |
 | SDK | minSdk 26 / targetSdk 36 / compileSdk 37 |
-| APK | `dist/v1.6.0/PrivateFixApp-1.6.0-arm64-release.apk` (primary); `-universal-` fallback |
-| Size | arm64 4,689,333 bytes; universal 10,366,223; armv7 3,636,023 |
-| SHA-256 | arm64 `f2f0c9727dbedf4735e175879bda17ca7847fa7be33270b1ff2f58750ff9fcf0`; universal `a60746f08a73f8501fe573b7a0909e6a92ba0486f9c3683d9b2e8982417a576e` |
+| APK | `dist/v1.7.0/PrivateFixApp-1.7.0-arm64-release.apk` (primary); `-universal-` fallback |
+| Size | arm64 4,689,465 bytes; universal 10,366,355; armv7 3,636,155 |
+| SHA-256 | arm64 `417f08189f09b9f2707c8cad00c776a5a32b4fbad89ba5c26ce59a5b08bcdb7a`; universal `162ff16281ec43ea4378ee1d1940d2dd0a79965203cea8bcc1c20dbf785e2ff0` |
 | Signing | Release keystore configured via private `keystore.properties` |
 | Build | R8 + resource shrink + lint-vital passed |
 
@@ -18,9 +18,9 @@
 
 | Gate | Result |
 |---|---|
-| JVM | 477 passed, 0 failed |
-| Instrumentation | 163 passed, 0 failed (API 37 emulator) |
-| Lint | 0 errors, 78 warnings, 5 hints |
+| JVM | 480 passed, 0 failed (v1.6.0 run: 477; v1.7.0 adds 3 boot-policy tests) |
+| Instrumentation | Last full run: 163 passed (v1.6.0, API 37 emulator); v1.7.0 not rerun |
+| Lint | 0 errors (v1.7.0 `lintDebug`; 87 total warnings/hints) |
 | Debug/release assemble | Passed |
 | Device isolation | Debug uses `.qa`; release install/data preserved |
 | Android TV box | App and QA packages removed; not used for testing |
